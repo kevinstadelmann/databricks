@@ -1,0 +1,44 @@
+# Portable bundle: nothing in here is specific to one workspace or team.
+#   - The workspace comes from your CLI profile (--profile / DATABRICKS_CONFIG_PROFILE).
+#   - The SQL warehouse and app name are variables, so every team can deploy its own copy:
+#
+#     databricks bundle deploy --profile <PROFILE> \
+#       --var sql_warehouse_id=<WAREHOUSE_ID> --var app_name=<team>-pipeline-monitor-dash
+#
+# Dash version of ../pipeline-monitor (AppKit). Same queries, same identity model.
+bundle:
+  name: pipeline-monitor-dash
+
+variables:
+  sql_warehouse_id:
+    description: ID of the SQL warehouse the app runs its system-table queries on
+  app_name:
+    description: App name (lowercase letters, digits, hyphens; max 30 chars), unique per workspace
+    default: pipeline-monitor-dash
+
+resources:
+  apps:
+    app:
+      name: ${var.app_name}
+      description: 'Monitor Lakeflow jobs in this workspace (Dash): health, failures, run history and the tables they write'
+      source_code_path: ./
+
+      lifecycle:
+        started: true
+
+      # Queries (queries/*.sql) run as the viewing user with their forwarded token, so every
+      # viewer sees exactly the jobs and lineage their own system-table permissions allow.
+      # Error messages of failed runs are read via the Jobs API by the app's service principal
+      # (there is no user API scope for jobs): grant it CAN_VIEW on the jobs to monitor.
+      user_api_scopes:
+        - sql
+
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.sql_warehouse_id}
+            permission: CAN_USE
+
+targets:
+  default:
+    default: true

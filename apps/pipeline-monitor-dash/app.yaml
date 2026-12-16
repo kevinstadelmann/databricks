@@ -1,0 +1,6 @@
+# One gunicorn worker with threads: the query cache and warehouse connections live in
+# process memory and are shared by all requests (Dash callbacks run in parallel threads).
+command: ['gunicorn', 'app:server', '--workers', '1', '--threads', '8', '--bind', '0.0.0.0:8000', '--timeout', '180']
+env:
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse

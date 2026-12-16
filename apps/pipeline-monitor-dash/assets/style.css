@@ -1,0 +1,20 @@
+/* dcc.Dropdown ships its own light styles; follow the Bootstrap color mode instead. */
+.Select-control,
+.Select-menu-outer,
+.Select-option {
+  background-color: var(--bs-body-bg) !important;
+  color: var(--bs-body-color) !important;
+  border-color: var(--bs-border-color) !important;
+}
+.Select-option.is-focused {
+  background-color: var(--bs-tertiary-bg) !important;
+}
+.Select-value-label,
+.Select-placeholder,
+.Select input {
+  color: var(--bs-body-color) !important;
+}
+.Select-control {
+  min-height: 31px;
+  height: 31px;
+}
