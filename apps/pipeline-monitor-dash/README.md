@@ -20,6 +20,20 @@ The app never falls back to its own identity for queries: deployed, a request wi
 messages are only loaded for runs that the viewer's own `recent_failures` query returned; run ids sent by the
 browser are not trusted.
 
+## How fresh the data is
+
+| Source | Delay |
+| --- | --- |
+| `system.lakeflow.job_run_timeline` (runs, outcomes) | ~5 minutes |
+| `system.lakeflow.jobs` (names, owners, tags, schedules) | hours |
+| `system.access.table_lineage` (Outputs) | minutes to hours |
+| Jobs API (error messages, names of new jobs) | real time |
+
+A new job's runs show up within minutes, before the jobs table knows the job. Such jobs are marked
+**new**; their name and owner come from the Jobs API (as the app's service principal, needs
+CAN_VIEW), schedule and tags appear once `system.lakeflow.jobs` catches up. With a name, owner or
+tag filter set they are left out, as there is nothing to match yet.
+
 ## Install in any workspace
 
 ```bash
@@ -39,7 +53,7 @@ and passed to the queries as `:workspaceId`.
 ```bash
 uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements.txt pytest
 LOCAL_DEV=1 DATABRICKS_CONFIG_PROFILE=<PROFILE> DATABRICKS_WAREHOUSE_ID=<WAREHOUSE_ID> .venv/bin/python app.py
-.venv/bin/python -m pytest          # error parser, formatting, queries in sync with the AppKit app
+.venv/bin/python -m pytest          # error parser, formatting, cache, statement API types
 uvx ruff check . && uvx ruff format --check .
 ```
 
@@ -53,7 +67,7 @@ app.py            layout, routing, filters (URL), all callbacks
 backend.py        queries as the viewer (statement API), per-viewer cache, prefetch, run errors as the SP
 run_errors.py     error message from run output (dbt logs, Python traces, …): port of server/run-errors.ts
 formatting.py     numbers, durations, times
-queries/          copy of ../pipeline-monitor/config/queries/*.obo.sql (scripts/sync_queries.sh, checked by a test)
+queries/          system-table SQL; started as a copy of the AppKit app's queries, now maintained here
 assets/           dark mode (follows the browser) and dropdown styles
 app.yaml          gunicorn, 1 worker × 8 threads; warehouse id from the app resource
 databricks.yml    portable bundle: app, `sql` user scope, warehouse CAN_USE

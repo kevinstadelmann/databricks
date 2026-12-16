@@ -45,7 +45,8 @@ app = Dash(
     suppress_callback_exceptions=True,  # page components are created by the router
 )
 server = app.server
-threading.Thread(target=backend.warm_up, daemon=True).start()
+if os.environ.get("DATABRICKS_WAREHOUSE_ID"):  # i.e. running as the app, not imported by tests
+    threading.Thread(target=backend.warm_up, daemon=True).start()
 
 
 # --------------------------------------------------------------------------- filters / URL
@@ -171,6 +172,36 @@ def query_error(err: Exception) -> dbc.Alert:
 
 def empty(text: str) -> html.P:
     return html.P(text, className="text-body-secondary text-center py-4 mb-0")
+
+
+NEW_JOB_NOTE = (
+    "Not in system.lakeflow.jobs yet: that table lags hours behind the runs. Name and owner come "
+    "from the Jobs API; schedule and tags appear once the table catches up."
+)
+
+
+def with_job_details(rows: list[dict[str, Any]], flag: str = "in_jobs_table", name_key: str = "job_name", owner_key: str | None = "owner"):
+    """Fill in name and owner of jobs that ran but aren't in system.lakeflow.jobs yet (Jobs API,
+    as the app). Only job ids from the viewer's own query results are looked up."""
+    missing = [str(r["job_id"]) for r in rows if r.get(flag) is False]
+    if not missing:
+        return rows
+    details = backend.job_details(missing)
+    out = []
+    for r in rows:
+        found = details.get(str(r["job_id"])) if r.get(flag) is False else None
+        if found:
+            r = {**r, name_key: found[0]}  # copy: rows are shared through the cache
+            if owner_key:
+                r[owner_key] = found[1]
+        out.append(r)
+    return out
+
+
+def new_job_badge(row: dict[str, Any], flag: str = "in_jobs_table") -> Any:
+    if row.get(flag) is not False:
+        return None
+    return dbc.Badge("new", color="info", pill=True, className="ms-2 align-middle", title=NEW_JOB_NOTE)
 
 
 def window_buttons(id_: str, value: int) -> dbc.RadioItems:
@@ -433,6 +464,7 @@ def overview_jobs(window, name, owner, tag, status):
     )
     try:
         rows = backend.run_query("jobs_overview", **query_params(window, name, owner, tag), run_status=status or "all")
+        rows = with_job_details(rows)
     except Exception as e:  # noqa: BLE001
         dash = "–"
         return (
@@ -513,7 +545,7 @@ def jobs_table(rows: list[dict[str, Any]]) -> Any:
         body.append(
             html.Tr(
                 [
-                    html.Td(dcc.Link(r["job_name"], href=f"/jobs/{r['job_id']}", className="fw-medium")),
+                    html.Td([dcc.Link(r["job_name"], href=f"/jobs/{r['job_id']}", className="fw-medium"), new_job_badge(r)]),
                     html.Td(
                         [
                             status_badge(r["last_status"]),
@@ -533,7 +565,7 @@ def jobs_table(rows: list[dict[str, Any]]) -> Any:
                     html.Td(fmt_duration(r["median_duration_s"]), className="text-end"),
                     html.Td(
                         [
-                            html.Code(r["schedule"]),
+                            html.Code(r["schedule"]) if r["schedule"] else "–",
                             html.Small(" (paused)", className="text-body-secondary") if to_bool(r["paused"]) else None,
                         ],
                         className="small",
@@ -578,6 +610,7 @@ def overview_failures(window, name, owner, tag, status):
     desc = f"Failed runs in the last {window_label(window)}, newest first (max. 100). Error messages come from the run output of the failed tasks."
     try:
         rows = backend.run_query("recent_failures", **query_params(window, name, owner, tag), run_status=status or "all")
+        rows = with_job_details(rows)
     except Exception as e:  # noqa: BLE001
         return query_error(e), desc
     if not rows:
@@ -601,6 +634,7 @@ def overview_failures(window, name, owner, tag, status):
                 html.Td(
                     [
                         dcc.Link(r["job_name"], href=f"/jobs/{r['job_id']}"),
+                        new_job_badge(r),
                         html.Div(["task ", html.Code(r["failed_tasks"])], className="small text-body-secondary")
                         if r["failed_tasks"]
                         else None,
@@ -693,6 +727,7 @@ def error_cell(value: Any) -> Any:
 def outputs_table(window, name, owner, tag, status):
     try:
         rows = backend.run_query("table_outputs", **query_params(window, name, owner, tag))
+        rows = with_job_details(rows, flag="job_in_jobs_table", name_key="written_by_job", owner_key=None)
     except Exception as e:  # noqa: BLE001
         return query_error(e)
     # Warm the Jobs page for this viewer (it is one click away).
@@ -729,7 +764,7 @@ def outputs_table(window, name, owner, tag, status):
                     ],
                     className=f"text-nowrap {age_class(r['hours_since_write'])}",
                 ),
-                html.Td(dcc.Link(r["written_by_job"], href=f"/jobs/{r['job_id']}")),
+                html.Td([dcc.Link(r["written_by_job"], href=f"/jobs/{r['job_id']}"), new_job_badge(r, "job_in_jobs_table")]),
                 html.Td(fmt_count(r["runs_writing"]), className="text-end"),
             ]
         )
@@ -752,7 +787,7 @@ def job_header(job_id, search):
     except Exception as e:  # noqa: BLE001
         return query_error(e), back
     if not rows:
-        return html.P(f"Job {job_id} was not found in this workspace.", className="text-body-secondary"), back
+        return new_job_header(job_id, parse_filters(search)["window"]), back
     j = rows[0]
     meta = [f"Owner {j['owner']} · ", html.Code(j["cron"]) if j["cron"] else (j["trigger_type"] or "manual")]
     if j["timezone"]:
@@ -770,6 +805,22 @@ def job_header(job_id, search):
         html.P(j["description"], className="mb-1") if j["description"] else None,
         html.P(meta, className="small text-body-secondary"),
     ], back
+
+
+def new_job_header(job_id: str, window: int) -> Any:
+    """Header for a job that isn't in system.lakeflow.jobs (yet). Shown only if the viewer can
+    see runs of it; the job_runs query is the same one the runs tab uses (cached, shared)."""
+    try:
+        runs = backend.run_query("job_runs", job_id=job_id, window_hours=window)
+    except Exception as e:  # noqa: BLE001
+        return query_error(e)
+    if not runs:
+        return html.P(f"Job {job_id} was not found in this workspace.", className="text-body-secondary")
+    name, owner = backend.job_details([job_id]).get(job_id, (f"job {job_id}", None))
+    return [
+        html.H2([ext_link(job_url(job_id), name), new_job_badge({"in_jobs_table": False})], className="h3"),
+        html.P(([f"Owner {owner} · "] if owner else []) + [NEW_JOB_NOTE], className="small text-body-secondary"),
+    ]
 
 
 @callback(

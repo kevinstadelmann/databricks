@@ -45,6 +45,7 @@ FRESH_S = 600
 MAX_AGE_S = 3600
 _results: TTLCache = TTLCache(maxsize=2000, ttl=MAX_AGE_S)  # key -> (fetched_at, rows)
 _errors: TTLCache = TTLCache(maxsize=1000, ttl=24 * 3600)  # finished runs never change
+_job_details: TTLCache = TTLCache(maxsize=1000, ttl=3600)
 _lock = threading.Lock()
 _pool = ThreadPoolExecutor(max_workers=8)
 
@@ -318,6 +319,33 @@ def _load_run_errors(run_id: int) -> list[TaskError]:
             )
         )
     return errors
+
+
+def job_details(job_ids: list[str]) -> dict[str, tuple[str, str | None]]:
+    """As the app's service principal: (name, owner) of jobs, for jobs that ran but aren't in
+    system.lakeflow.jobs yet. Jobs the service principal can't see are left out.
+
+    Callers must only pass job ids that came from the viewer's own query results.
+    """
+
+    def one(job_id: str) -> tuple[str, str | None] | None:
+        with _lock:
+            if job_id in _job_details:
+                return _job_details[job_id]
+        try:
+            job = _app_client().jobs.get(int(job_id))
+        except Exception:
+            log.info("no details for job %s", job_id, exc_info=True)
+            return None
+        settings = job.settings
+        run_as = job.run_as_user_name or (settings.run_as.user_name if settings and settings.run_as else None)
+        value = ((settings.name if settings else None) or f"job {job_id}", run_as or job.creator_user_name)
+        with _lock:
+            _job_details[job_id] = value
+        return value
+
+    ids = list(dict.fromkeys(job_ids))
+    return {i: v for i, v in zip(ids, _pool.map(one, ids)) if v is not None}
 
 
 def run_errors(run_ids: list[str]) -> dict[str, list[TaskError] | str]:
