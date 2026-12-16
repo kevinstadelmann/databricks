@@ -2,7 +2,7 @@ resources:
   jobs:
     shop_analytics_dbt:
       name: shop_analytics_dbt
-      description: Builds and tests the shop_analytics dbt project (seeds -> staging -> marts).
+      description: dbt build - landing (seeds, crawler files) -> unified (history, snapshots) -> serving (marts).
 
       schedule:
         quartz_cron_expression: "0 0 6 * * ?"   # daily 06:00
@@ -24,12 +24,13 @@ resources:
             # (target "databricks_cluster") from warehouse_id/catalog/schema and
             # ignores dbt_profiles/ - that folder is for local development only.
             warehouse_id: ${var.warehouse_id}
-            catalog: ${var.catalog}
+            # default catalog only; models set landing/unified/serving explicitly
+            catalog: ${var.unified_catalog}
             schema: ${var.dbt_schema}
             commands:
               - 'dbt deps'
               # build = seed + run + test, in DAG order
-              - 'dbt build --vars "{deploy_target: ${bundle.target}}"'
+              - 'dbt build --vars "{deploy_target: ${bundle.target}, landing_catalog: ${var.landing_catalog}}"'
 
       environments:
         - environment_key: dbt

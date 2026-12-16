@@ -1,0 +1,2 @@
+# {% snapshot %} blocks are dbt-only syntax the jinja templater cannot parse
+snapshots/

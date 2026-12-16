@@ -1,5 +1,5 @@
 with source as (
-    select * from {{ ref('raw_payments') }}
+    select * from {{ ref('src_shop__payments') }}
 ),
 
 renamed as (

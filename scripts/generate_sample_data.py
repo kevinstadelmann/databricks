@@ -91,7 +91,7 @@ def main() -> None:
             rng.choice(["true", "false", "false"]),  # marketing opt-in
         ])
     write_csv(
-        "raw_customers",
+        "src_shop__customers",
         ["id", "first_name", "last_name", "email", "city", "country_code", "created_at", "marketing_opt_in"],
         customers,
     )
@@ -110,7 +110,7 @@ def main() -> None:
             ])
             pid += 1
     write_csv(
-        "raw_products",
+        "src_shop__products",
         ["id", "sku", "name", "category", "price_cents", "cost_cents", "is_active"],
         products,
     )
@@ -163,17 +163,17 @@ def main() -> None:
             payment_id += 1
 
     write_csv(
-        "raw_orders",
+        "src_shop__orders",
         ["id", "customer_id", "order_date", "status", "channel", "updated_at"],
         orders,
     )
     write_csv(
-        "raw_order_items",
+        "src_shop__order_items",
         ["id", "order_id", "product_id", "quantity", "unit_price_cents", "discount_cents"],
         items,
     )
     write_csv(
-        "raw_payments",
+        "src_shop__payments",
         ["id", "order_id", "payment_method", "amount_cents", "status"],
         payments,
     )

@@ -27,7 +27,7 @@ resources:
             python_file: ../src/crawlers/sharedmobility.py
             parameters:
               - --output-dir
-              - /Volumes/${var.catalog}/${resources.schemas.landing.name}/${resources.volumes.raw.name}
+              - /Volumes/${var.landing_catalog}/${resources.schemas.landing_sharedmobility.name}/${resources.volumes.landing_sharedmobility_raw.name}
               - --feeds
               - realtime
       environments:

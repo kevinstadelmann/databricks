@@ -1,16 +1,18 @@
-# Landing zone for raw files from the crawlers.
-# In dev the schema is prefixed by the bundle (dev_<you>_landing); in prod it's "landing".
+# Landing zone: one schema per source system in the `landing` catalog, with a
+# volume holding the files exactly as the source delivered them.
+# In dev the bundle prefixes the schema (dev_<you>_sharedmobility); in prod it's `sharedmobility`.
+# The catalogs themselves are created once by scripts/bootstrap_catalogs.sh.
 resources:
   schemas:
-    landing:
-      catalog_name: ${var.catalog}
-      name: landing
-      comment: Raw files landed by the crawlers (managed by the shop_analytics bundle).
+    landing_sharedmobility:
+      catalog_name: ${var.landing_catalog}
+      name: sharedmobility
+      comment: Raw sharedmobility.ch (Swiss Federal Office of Energy GBFS) responses, as delivered.
 
   volumes:
-    raw:
-      catalog_name: ${var.catalog}
-      schema_name: ${resources.schemas.landing.name}
+    landing_sharedmobility_raw:
+      catalog_name: ${var.landing_catalog}
+      schema_name: ${resources.schemas.landing_sharedmobility.name}
       name: raw
       volume_type: MANAGED
-      comment: Raw crawler output, e.g. sharedmobility/<feed>/date=YYYY-MM-DD/*.jsonl.gz
+      comment: <feed>/date=YYYY-MM-DD/<feed>_<YYYYMMDDTHHMMSSZ>.json.gz, written by src/crawlers/sharedmobility.py

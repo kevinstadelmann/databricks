@@ -14,9 +14,9 @@ shop_analytics:
       host: "{{ env_var('DBT_HOST') }}"
       http_path: "{{ env_var('DBT_HTTP_PATH') }}"
       token: "{{ env_var('DBT_ACCESS_TOKEN') }}"
-      catalog: "{{ env_var('DBT_CATALOG', 'workspace') }}"
-      # personal schema prefix, e.g. dbt_kevin -> dbt_kevin_staging, dbt_kevin_marts
-      schema: "{{ env_var('DBT_SCHEMA', 'dbt_' ~ env_var('USER', 'dev')) }}"
+      catalog: "{{ env_var('DBT_CATALOG', 'unified') }}"  # default only; models pick landing/unified/serving
+      # personal prefix; must match the bundle's dev prefix (dev_<databricks short name>)
+      schema: "{{ env_var('DBT_SCHEMA', 'dev_' ~ env_var('USER', 'me')) }}"
       threads: 4
       connect_retries: 3
       connect_timeout: 30
@@ -27,8 +27,8 @@ shop_analytics:
       host: "{{ env_var('DBT_HOST') }}"
       http_path: "{{ env_var('DBT_HTTP_PATH') }}"
       token: "{{ env_var('DBT_ACCESS_TOKEN') }}"
-      catalog: "{{ env_var('DBT_CATALOG', 'workspace') }}"
-      schema: shop
+      catalog: "{{ env_var('DBT_CATALOG', 'unified') }}"  # default only; models pick landing/unified/serving
+      schema: default
       threads: 8
       connect_retries: 3
       connect_timeout: 30

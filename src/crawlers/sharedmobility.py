@@ -4,13 +4,15 @@ sharedmobility.ch publishes one aggregated GBFS 2.0 feed covering all shared
 bike / e-scooter / car providers in Switzerland. It only ever shows the
 *current* state, so the history exists only if we keep the snapshots.
 
-Each run fetches the requested feeds and writes one gzipped JSON Lines file per
-feed: one line per station / vehicle / provider, with snapshot metadata added.
+This is the "landing" step of the platform: each run fetches the requested
+feeds and stores every response byte-for-byte as delivered (gzipped), with the
+snapshot time in the file name. Parsing, typing, deduplication and history are
+dbt's job in the unified catalog.
 
-    <output_dir>/sharedmobility/<feed>/date=YYYY-MM-DD/<feed>_<YYYYMMDDTHHMMSSZ>.jsonl.gz
+    <output_dir>/<feed>/date=YYYY-MM-DD/<feed>_<YYYYMMDDTHHMMSSZ>.json.gz
 
 Usage:
-    python src/crawlers/sharedmobility.py --output-dir /Volumes/<catalog>/<schema>/raw
+    python src/crawlers/sharedmobility.py --output-dir /Volumes/landing/sharedmobility/raw
     python src/crawlers/sharedmobility.py --output-dir ./landing --feeds providers
 
 Only the standard library is used, so it runs on serverless compute without
@@ -55,8 +57,8 @@ REFERENCE_FEEDS = ["station_information", "providers"]
 log = logging.getLogger("sharedmobility")
 
 
-def fetch_json(url: str, retries: int = 3, timeout: int = 60) -> dict:
-    """GET a JSON document, retrying transient errors with backoff."""
+def fetch(url: str, retries: int = 3, timeout: int = 60) -> bytes:
+    """GET a JSON document (raw bytes), retrying transient errors with backoff."""
     last_error: Exception | None = None
     for attempt in range(1, retries + 1):
         try:
@@ -67,7 +69,8 @@ def fetch_json(url: str, retries: int = 3, timeout: int = 60) -> dict:
                 body = resp.read()
                 if resp.headers.get("Content-Encoding") == "gzip":
                     body = gzip.decompress(body)
-            return json.loads(body)
+            json.loads(body)  # must be valid JSON, otherwise retry
+            return body
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             last_error = exc
             # 4xx (except 429) won't fix itself; don't retry
@@ -80,33 +83,23 @@ def fetch_json(url: str, retries: int = 3, timeout: int = 60) -> dict:
     raise RuntimeError(f"could not fetch {url}") from last_error
 
 
-def to_records(feed: str, payload: dict, snapshot_at: datetime) -> list[dict]:
-    """Flatten a GBFS payload into one dict per entity, with snapshot metadata."""
+def count_records(feed: str, payload: dict) -> int:
+    """Validate the GBFS envelope and return the number of entities in it."""
     data = payload.get("data")
-    if not isinstance(data, dict) or FEEDS[feed] not in data:
+    if not isinstance(data, dict) or not isinstance(data.get(FEEDS[feed]), list):
         raise ValueError(f"unexpected payload for {feed}: top-level keys {list(payload)}")
-    feed_last_updated = payload.get("last_updated")
-    meta = {
-        "_snapshot_at": snapshot_at.isoformat(timespec="seconds"),
-        "_feed": feed,
-        "_feed_last_updated": (
-            datetime.fromtimestamp(feed_last_updated, timezone.utc).isoformat(timespec="seconds")
-            if isinstance(feed_last_updated, (int, float)) else None
-        ),
-    }
-    return [{**meta, **record} for record in data[FEEDS[feed]]]
+    return len(data[FEEDS[feed]])
 
 
-def write_jsonl_gz(records: list[dict], output_dir: Path, feed: str, snapshot_at: datetime) -> Path:
-    """Write records atomically (tmp file + rename) so readers never see partial files."""
-    target_dir = output_dir / "sharedmobility" / feed / f"date={snapshot_at:%Y-%m-%d}"
+def write_raw(body: bytes, output_dir: Path, feed: str, snapshot_at: datetime) -> Path:
+    """Write the response gzipped and atomically (tmp file + rename), so readers never
+    see partial files. The content is exactly what the source delivered."""
+    target_dir = output_dir / feed / f"date={snapshot_at:%Y-%m-%d}"
     target_dir.mkdir(parents=True, exist_ok=True)
-    target = target_dir / f"{feed}_{snapshot_at:%Y%m%dT%H%M%SZ}.jsonl.gz"
+    target = target_dir / f"{feed}_{snapshot_at:%Y%m%dT%H%M%SZ}.json.gz"
     tmp = target_dir / f".{target.name}.tmp"
-    with gzip.open(tmp, "wt", encoding="utf-8") as f:
-        for record in records:
-            f.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
-            f.write("\n")
+    with gzip.open(tmp, "wb") as f:
+        f.write(body)
     os.replace(tmp, target)
     return target
 
@@ -119,12 +112,13 @@ def crawl(output_dir: Path, feeds: list[str], check_min_records: bool = True) ->
     for feed in feeds:
         url = f"{BASE_URL}/{feed}.json"
         try:
-            records = to_records(feed, fetch_json(url), snapshot_at)
-            if check_min_records and len(records) < MIN_RECORDS[feed]:
-                raise ValueError(f"only {len(records)} records (expected >= {MIN_RECORDS[feed]})")
-            path = write_jsonl_gz(records, output_dir, feed, snapshot_at)
-            counts[feed] = len(records)
-            log.info("%-20s %6d records -> %s", feed, len(records), path)
+            body = fetch(url)
+            n = count_records(feed, json.loads(body))
+            if check_min_records and n < MIN_RECORDS[feed]:
+                raise ValueError(f"only {n} records (expected >= {MIN_RECORDS[feed]})")
+            path = write_raw(body, output_dir, feed, snapshot_at)
+            counts[feed] = n
+            log.info("%-20s %6d records -> %s", feed, n, path)
         except Exception as exc:  # keep going so one broken feed doesn't lose the others
             log.error("%s failed: %s", feed, exc)
             failures.append(feed)
@@ -136,7 +130,7 @@ def crawl(output_dir: Path, feeds: list[str], check_min_records: bool = True) ->
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--output-dir", required=True, type=Path,
-                        help="landing root, e.g. /Volumes/<catalog>/<schema>/raw")
+                        help="landing volume, e.g. /Volumes/landing/sharedmobility/raw")
     parser.add_argument("--feeds", default="realtime",
                         help="'realtime', 'reference', 'all' or a comma-separated list of feeds")
     parser.add_argument("--no-min-records", action="store_true",

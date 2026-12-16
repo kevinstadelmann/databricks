@@ -1,10 +1,10 @@
 -- Order lines joined to the product catalogue, with line-level revenue and margin.
 with order_items as (
-    select * from {{ ref('stg_shop__order_items') }}
+    select * from {{ ref('shop__order_items') }}
 ),
 
 products as (
-    select * from {{ ref('stg_shop__products') }}
+    select * from {{ ref('shop__products') }}
 )
 
 select
