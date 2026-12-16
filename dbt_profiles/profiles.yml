@@ -1,0 +1,34 @@
+# dbt connection profiles.
+#
+# Locally: export the variables from .env (see .env.example) and run dbt with
+#   --profiles-dir dbt_profiles   (or set DBT_PROFILES_DIR=dbt_profiles)
+#
+# In a Databricks job: the dbt task sets DBT_HOST and DBT_ACCESS_TOKEN itself;
+# the job passes warehouse_id, catalog and dev_schema via --vars.
+shop_analytics:
+  target: dev
+  outputs:
+    dev:
+      type: databricks
+      method: http
+      host: "{{ env_var('DBT_HOST') }}"
+      http_path: "{{ env_var('DBT_HTTP_PATH', '/sql/1.0/warehouses/' ~ var('warehouse_id', 'unset')) }}"
+      token: "{{ env_var('DBT_ACCESS_TOKEN') }}"
+      catalog: "{{ env_var('DBT_CATALOG', var('catalog', 'workspace')) }}"
+      # personal schema prefix, e.g. dbt_kevin -> dbt_kevin_staging, dbt_kevin_marts
+      schema: "{{ env_var('DBT_SCHEMA', var('dev_schema', 'dbt_' ~ env_var('USER', 'dev'))) }}"
+      threads: 4
+      connect_retries: 3
+      connect_timeout: 30
+
+    prod:
+      type: databricks
+      method: http
+      host: "{{ env_var('DBT_HOST') }}"
+      http_path: "{{ env_var('DBT_HTTP_PATH', '/sql/1.0/warehouses/' ~ var('warehouse_id', 'unset')) }}"
+      token: "{{ env_var('DBT_ACCESS_TOKEN') }}"
+      catalog: "{{ env_var('DBT_CATALOG', var('catalog', 'workspace')) }}"
+      schema: shop
+      threads: 8
+      connect_retries: 3
+      connect_timeout: 30

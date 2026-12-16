@@ -1,0 +1,15 @@
+version: 2
+
+# Raw sample data for a small online coffee shop (2024-2025).
+# Regenerate with: uv run python scripts/generate_sample_data.py
+seeds:
+  - name: raw_customers
+    description: Customer master data as exported from the shop system. Emails are messy on purpose.
+  - name: raw_products
+    description: Product catalogue. Money columns are integer cents.
+  - name: raw_orders
+    description: Order headers. Statuses are placed, shipped, completed, returned, cancelled.
+  - name: raw_order_items
+    description: Order lines. Money columns are integer cents.
+  - name: raw_payments
+    description: Payment attempts, including failed attempts and gift-card split payments.

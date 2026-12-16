@@ -1,0 +1,16 @@
+# dbt
+target/
+dbt_packages/
+logs/
+.user.yml
+
+# Databricks bundles
+.databricks/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# secrets
+.env

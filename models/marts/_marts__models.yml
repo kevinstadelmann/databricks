@@ -1,0 +1,55 @@
+version: 2
+
+models:
+  - name: fct_orders
+    description: >
+      One row per order with amounts, margin and payment info. Incremental
+      (merge on order_id, driven by updated_at).
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: order_total
+        description: Item subtotal plus shipping (shipping is free from 50.00).
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: is_revenue_order
+        description: True for shipped and completed orders. Only these count as revenue.
+
+  - name: fct_order_items
+    description: One row per order line, with order context.
+    columns:
+      - name: order_item_id
+        data_tests: [unique, not_null]
+
+  - name: dim_customers
+    description: One row per customer with lifetime order metrics and a simple segment.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: customer_segment
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["never_ordered", "occasional", "regular", "vip"]
+
+  - name: dim_products
+    description: One row per product with lifetime sales.
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+
+  - name: rpt_daily_revenue
+    description: Revenue per day and sales channel.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_date, sales_channel]

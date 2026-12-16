@@ -1,0 +1,41 @@
+# Databricks Asset Bundle: deploys the dbt project as a scheduled job.
+#
+#   databricks bundle validate            # check config
+#   databricks bundle deploy              # deploy to dev (default target)
+#   databricks bundle run shop_analytics_dbt
+#   databricks bundle deploy -t prod
+bundle:
+  name: shop_analytics
+
+include:
+  - resources/*.yml
+
+variables:
+  warehouse_id:
+    description: SQL warehouse that dbt runs on.
+    lookup:
+      # Exists in every new workspace (and in Databricks Free Edition).
+      # Override with --var="warehouse_id=<id>" or change the name here.
+      warehouse: "Serverless Starter Warehouse"
+  catalog:
+    description: Unity Catalog catalog to build into.
+    default: workspace
+
+targets:
+  dev:
+    # Resources get a "[dev <you>]" prefix, schedules are paused,
+    # and the dbt project builds into your personal schemas (dbt_<you>_*).
+    mode: development
+    default: true
+    # workspace:
+    #   host: https://<your-workspace>.cloud.databricks.com
+
+  prod:
+    mode: production
+    # workspace:
+    #   host: https://<your-workspace>.cloud.databricks.com
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    permissions:
+      - user_name: ${workspace.current_user.userName}
+        level: CAN_MANAGE

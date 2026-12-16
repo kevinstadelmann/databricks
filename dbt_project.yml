@@ -1,0 +1,49 @@
+name: shop_analytics
+version: "1.0.0"
+config-version: 2
+
+profile: shop_analytics
+
+model-paths: ["models"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+
+clean-targets:
+  - target
+  - dbt_packages
+
+# Each layer lands in its own schema. In dev the schemas get prefixed with
+# your personal schema (see macros/generate_schema_name.sql), e.g.
+#   dev:  dbt_<you>_staging, dbt_<you>_marts
+#   prod: staging, marts
+seeds:
+  shop_analytics:
+    +schema: raw
+    +docs:
+      node_color: "#8c8c8c"
+    raw_customers:
+      +column_types:
+        created_at: timestamp
+    raw_orders:
+      +column_types:
+        order_date: timestamp
+        updated_at: timestamp
+
+models:
+  shop_analytics:
+    +file_format: delta
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: ephemeral
+    marts:
+      +schema: marts
+      +materialized: table
+
+data_tests:
+  shop_analytics:
+    +severity: error
+    +store_failures: false

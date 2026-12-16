@@ -1,0 +1,21 @@
+id,sku,name,category,price_cents,cost_cents,is_active
+1,SKU-COF-001,Espresso Beans,Coffee,1950,838,true
+2,SKU-COF-002,Filter Roast,Coffee,1130,536,true
+3,SKU-COF-003,Decaf Blend,Coffee,3040,1371,true
+4,SKU-COF-004,Single Origin,Coffee,2340,1400,true
+5,SKU-COF-005,Cold Brew Pack,Coffee,1820,961,true
+6,SKU-EQU-006,Hand Grinder,Equipment,8880,4164,true
+7,SKU-EQU-007,Pour-Over Kit,Equipment,6700,2847,true
+8,SKU-EQU-008,Milk Frother,Equipment,9030,4420,true
+9,SKU-EQU-009,Scale,Equipment,7570,4051,true
+10,SKU-EQU-010,Kettle,Equipment,8260,4775,true
+11,SKU-TEA-011,Green Tea,Tea,2020,1037,true
+12,SKU-TEA-012,Earl Grey,Tea,1040,590,true
+13,SKU-TEA-013,Chai Mix,Tea,2000,885,true
+14,SKU-TEA-014,Rooibos,Tea,1390,527,false
+15,SKU-TEA-015,Matcha,Tea,1630,806,true
+16,SKU-MER-016,Mug,Merch,2920,1164,true
+17,SKU-MER-017,Tote Bag,Merch,3540,1707,true
+18,SKU-MER-018,Hoodie,Merch,4110,1593,true
+19,SKU-MER-019,Cap,Merch,2530,1509,true
+20,SKU-MER-020,Travel Cup,Merch,4460,1720,true

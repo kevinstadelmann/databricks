@@ -1,0 +1,9 @@
+version: 2
+
+models:
+  - name: int_order_items__enriched
+    description: Order lines with product attributes, net revenue, cost and gross margin.
+  - name: int_orders__aggregated
+    description: >
+      One row per order with item totals, shipping (free from 50.00) and the
+      sum of successful payments.
