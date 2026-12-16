@@ -1,0 +1,16 @@
+# Landing zone for raw files from the crawlers.
+# In dev the schema is prefixed by the bundle (dev_<you>_landing); in prod it's "landing".
+resources:
+  schemas:
+    landing:
+      catalog_name: ${var.catalog}
+      name: landing
+      comment: Raw files landed by the crawlers (managed by the shop_analytics bundle).
+
+  volumes:
+    raw:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.landing.name}
+      name: raw
+      volume_type: MANAGED
+      comment: Raw crawler output, e.g. sharedmobility/<feed>/date=YYYY-MM-DD/*.jsonl.gz
