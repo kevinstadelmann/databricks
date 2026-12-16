@@ -1,7 +1,8 @@
 import { analytics, createApp, createWorkspaceClient, server } from '@databricks/appkit';
 
-// All monitoring data comes from SQL files in config/queries (analytics plugin), which read
-// Databricks system tables scoped to this workspace via the server-injected :workspaceId.
+// All monitoring data comes from SQL files in config/queries (analytics plugin). They read
+// Databricks system tables scoped to this workspace via the server-injected :workspaceId and
+// run as the viewing user (*.obo.sql).
 // The only custom route returns the workspace URL so the UI can deep-link to jobs and runs.
 
 let workspaceUrl: Promise<string> | null = null;

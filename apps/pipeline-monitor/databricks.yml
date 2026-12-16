@@ -27,11 +27,11 @@ resources:
       lifecycle:
         started: true
 
-      # The app reads system tables as its own service principal (read-only). To show each
-      # viewer only what they can see instead, rename the queries to <name>.obo.sql and
-      # uncomment:
-      # user_api_scopes:
-      #   - sql
+      # Queries (config/queries/*.obo.sql) run as the viewing user, so every viewer sees
+      # exactly the jobs and lineage their own system-table permissions allow, and the app
+      # itself holds no access to system tables.
+      user_api_scopes:
+        - sql
 
       resources:
         - name: sql-warehouse

@@ -59,11 +59,12 @@ export function QueryError({ message }: { message: string }) {
   return (
     <Alert variant="destructive">
       <CircleAlert className="h-4 w-4" />
-      <AlertTitle>{permission ? 'No access to system tables' : 'Query failed'}</AlertTitle>
+      <AlertTitle>{permission ? 'You have no access to system tables' : 'Query failed'}</AlertTitle>
       <AlertDescription>
         {permission
-          ? "The app's service principal needs SELECT on system.lakeflow and system.access. " +
-            'See the README (scripts/grant_system_tables.sh).'
+          ? 'The app shows data with your own permissions, and you cannot read the system tables ' +
+            'system.lakeflow and system.access. Ask a metastore admin for SELECT on them ' +
+            '(see scripts/grant_system_tables.sh in the app repository).'
           : message}
       </AlertDescription>
     </Alert>

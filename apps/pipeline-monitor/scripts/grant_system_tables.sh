@@ -1,31 +1,29 @@
 #!/usr/bin/env bash
-# Grant the app's service principal read access to the system tables it queries.
-# Run once per workspace/app, as a metastore admin (or someone who can grant on `system`).
+# Let a user group read the system tables the app queries. The app runs every query as the
+# viewing user, so whoever should use the app needs these grants (directly or via a group).
+# Run as a metastore admin:
 #
-#   scripts/grant_system_tables.sh <app-name> <profile>
+#   scripts/grant_system_tables.sh <group-or-user> <profile>
+#   scripts/grant_system_tables.sh data-engineers my-workspace
 #
-# The system schemas `lakeflow` and `access` must be enabled for the account (they are by
-# default on most workspaces; an account admin can enable them with
-# `databricks system-schemas enable <metastore-id> <schema>`).
+# Not possible on Databricks Free Edition, where only account admins (which includes the
+# workspace owner) can read system tables. Those users can use the app without any grants.
 set -euo pipefail
 
-APP_NAME="${1:?usage: $0 <app-name> <profile>}"
-PROFILE="${2:?usage: $0 <app-name> <profile>}"
-
-SP=$(databricks apps get "$APP_NAME" --profile "$PROFILE" -o json \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin)["service_principal_client_id"])')
-echo "Granting system-table access to service principal $SP (app $APP_NAME)"
+PRINCIPAL="${1:?usage: $0 <group-or-user> <profile>}"
+PROFILE="${2:?usage: $0 <group-or-user> <profile>}"
 
 run() {
   echo "  $1"
   databricks experimental aitools tools query "$1" --profile "$PROFILE" > /dev/null
 }
 
-run "GRANT USE CATALOG ON CATALOG system TO \`$SP\`"
+echo "Granting system-table read access to $PRINCIPAL"
+run "GRANT USE CATALOG ON CATALOG system TO \`$PRINCIPAL\`"
 for schema in lakeflow access; do
-  run "GRANT USE SCHEMA ON SCHEMA system.$schema TO \`$SP\`"
+  run "GRANT USE SCHEMA ON SCHEMA system.$schema TO \`$PRINCIPAL\`"
 done
 for table in lakeflow.jobs lakeflow.job_run_timeline lakeflow.job_task_run_timeline access.table_lineage; do
-  run "GRANT SELECT ON TABLE system.$table TO \`$SP\`"
+  run "GRANT SELECT ON TABLE system.$table TO \`$PRINCIPAL\`"
 done
-echo "Done. Reload the app."
+echo "Done."

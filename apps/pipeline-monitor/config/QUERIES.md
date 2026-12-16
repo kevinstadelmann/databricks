@@ -5,6 +5,9 @@ All queries read Databricks **system tables** only, so the app works in any work
 - `system.lakeflow.jobs`, `job_run_timeline`, `job_task_run_timeline`: job definitions and runs
 - `system.access.table_lineage`: which tables each job run read and wrote ("output")
 
+Files are named `<key>.obo.sql`: they run **as the viewing user** (on-behalf-of), so the app
+needs no system-table access itself. The query key is the name without `.obo.sql`.
+
 Every query is scoped to the workspace the app runs in via `:workspaceId`, which the AppKit
 analytics plugin injects on the server (it must not be annotated with `-- @param`).
 

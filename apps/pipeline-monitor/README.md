@@ -47,16 +47,26 @@ databricks bundle deploy --profile <PROFILE> \
 databricks bundle run app --profile <PROFILE> \
   --var sql_warehouse_id=<WAREHOUSE_ID> --var app_name=<team>-pipeline-monitor
 
-# 3. One time, as a metastore admin: let the app's service principal read the system tables
-scripts/grant_system_tables.sh <team>-pipeline-monitor <PROFILE>
-
-# 4. Open it
+# 3. Open it
 databricks apps get <team>-pipeline-monitor --profile <PROFILE> -o json   # "url"
 ```
 
 Instead of `--var`, you can export `BUNDLE_VAR_sql_warehouse_id` and `BUNDLE_VAR_app_name`.
 
-**Who sees what:** the queries run as the app's service principal, so everyone with `CAN_USE` on the app sees every job in the workspace. Job names, owners, tags and table names are visible, but no table data. To limit each viewer to the jobs they can see, rename the queries to `<name>.obo.sql` and enable the `sql` user API scope in `databricks.yml`.
+**Who sees what:** every query runs **as the person viewing the app** (on-behalf-of user, `*.obo.sql` + the `sql` user API scope). The app's service principal has no access to system tables, so each viewer sees exactly what their own permissions allow. Viewers need:
+
+- `CAN_USE` on the app and on the SQL warehouse
+- read access to `system.lakeflow` and `system.access`. Account admins have it. For everyone else, a metastore admin runs once per group:
+
+  ```bash
+  scripts/grant_system_tables.sh <group> <PROFILE>
+  ```
+
+  On Databricks Free Edition these grants are not possible, so only account admins (the workspace owner) can use the app there.
+
+Viewers without access get an in-app message explaining which grant they need.
+
+The deploy build doesn't run queries against the warehouse. It uses the committed query types in `shared/appkit-types/`. After changing a query, run `pnpm run typegen` locally and commit the result.
 
 ## Local development
 
@@ -85,6 +95,6 @@ server/server.ts         AppKit server: analytics plugin + /api/config (workspac
 client/src/pages/        OverviewPage (Jobs), OutputsPage, JobPage
 client/src/components/   FilterBar, Kpi, StatusBadge, QueryState, ExternalLink
 client/src/lib/          URL filters, formatting, workspace links, theme colors
-scripts/                 grant_system_tables.sh
+scripts/                 grant_system_tables.sh (grant a group read access to system tables)
 databricks.yml           portable bundle (warehouse + app name are variables)
 ```
