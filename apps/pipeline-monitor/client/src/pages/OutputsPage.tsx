@@ -26,9 +26,9 @@ const ageClass = (hours: number | null) =>
   hours === null ? '' : hours > 48 ? 'text-destructive' : hours > 26 ? 'text-warning' : 'text-foreground';
 
 export function OutputsPage() {
-  const { queryParams, windowLabel, search } = useFilters();
+  const { baseParams, windowLabel, search } = useFilters();
   const workspaceUrl = useWorkspaceUrl();
-  const outputs = useAnalyticsQuery('table_outputs', queryParams);
+  const outputs = useAnalyticsQuery('table_outputs', baseParams);
   const detailSearch = search ? `?${search}` : '';
 
   return (
@@ -41,7 +41,7 @@ export function OutputsPage() {
         </p>
       </div>
 
-      <FilterBar />
+      <FilterBar showStatus={false} />
 
       <Card>
         <CardHeader>

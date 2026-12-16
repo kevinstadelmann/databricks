@@ -109,6 +109,8 @@ declare module "@databricks/appkit-ui/react" {
           tag: SQLStringMarker;
           /** INT - use sql.int() */
           window_hours: SQLNumberMarker;
+          /** STRING - use sql.string() */
+          run_status: SQLStringMarker;
         };
         result: Array<{
           /** The ID of the job. Only unique within a single workspace. */
@@ -164,6 +166,8 @@ declare module "@databricks/appkit-ui/react" {
           tag: SQLStringMarker;
           /** INT - use sql.int() */
           window_hours: SQLNumberMarker;
+          /** STRING - use sql.string() */
+          run_status: SQLStringMarker;
         };
         result: Array<{
           /** @sqlType TIMESTAMP */
@@ -197,10 +201,12 @@ declare module "@databricks/appkit-ui/react" {
           tag: SQLStringMarker;
           /** INT - use sql.int() */
           window_hours: SQLNumberMarker;
+          /** STRING - use sql.string() */
+          run_status: SQLStringMarker;
         };
         result: Array<{
-          /** @sqlType STRING */
-          period: string;
+          /** @sqlType TIMESTAMP */
+          period_start: string;
           /** @sqlType BIGINT */
           succeeded: number;
           /** @sqlType BIGINT */

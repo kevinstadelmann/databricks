@@ -5,6 +5,7 @@
 -- @param name_filter STRING
 -- @param owner STRING = all
 -- @param tag STRING
+-- @param run_status STRING = all
 with
 -- latest definition of every job in this workspace, filtered by team filters
 jobs as (
@@ -65,6 +66,12 @@ classified as (
     from runs
 ),
 
+-- runs matching the run-status filter ('all' = no filter; 'RUNNING' = not finished yet)
+matching as (
+    select * from classified
+    where :run_status = 'all' or coalesce(result_state, 'RUNNING') = :run_status
+),
+
 per_job as (
     select
         job_id,
@@ -72,12 +79,20 @@ per_job as (
         count_if(status = 'succeeded')                                          as succeeded,
         count_if(status = 'failed')                                             as failed,
         count_if(status = 'running')                                            as running,
+        percentile_approx(duration_s, 0.5)                                      as median_duration_s,
+        max(duration_s)                                                         as max_duration_s
+    from matching
+    group by job_id
+),
+
+-- latest run of each job regardless of the status filter ("is it failing now?")
+last_run as (
+    select
+        job_id,
         max(started_at)                                                         as last_started_at,
         max_by(status, started_at)                                              as last_status,
         max_by(run_id, started_at)                                              as last_run_id,
-        max_by(termination_code, started_at)                                    as last_termination_code,
-        percentile_approx(duration_s, 0.5)                                      as median_duration_s,
-        max(duration_s)                                                         as max_duration_s
+        max_by(termination_code, started_at)                                    as last_termination_code
     from classified
     group by job_id
 )
@@ -93,15 +108,18 @@ select
     coalesce(p.failed, 0)                                                       as failed,
     coalesce(p.running, 0)                                                      as running,
     try_divide(p.succeeded, p.succeeded + p.failed)                             as success_rate,
-    coalesce(p.last_status, 'no runs')                                          as last_status,
-    p.last_started_at,
-    p.last_run_id,
-    p.last_termination_code,
+    coalesce(l.last_status, 'no runs')                                          as last_status,
+    l.last_started_at,
+    l.last_run_id,
+    l.last_termination_code,
     p.median_duration_s,
     p.max_duration_s
 from filtered_jobs as j
 left join per_job as p on j.job_id = p.job_id
+left join last_run as l on j.job_id = l.job_id
+-- with a status filter, only jobs that had a matching run
+where :run_status = 'all' or p.job_id is not null
 order by
-    case p.last_status when 'failed' then 0 when 'running' then 1 else 2 end,
-    p.last_started_at desc nulls last,
+    case l.last_status when 'failed' then 0 when 'running' then 1 else 2 end,
+    l.last_started_at desc nulls last,
     j.job_name

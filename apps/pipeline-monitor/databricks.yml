@@ -30,6 +30,9 @@ resources:
       # Queries (config/queries/*.obo.sql) run as the viewing user, so every viewer sees
       # exactly the jobs and lineage their own system-table permissions allow, and the app
       # itself holds no access to system tables.
+      # Error messages of failed runs are read via the Jobs API by the app's service principal
+      # (there is no user API scope for jobs). Grant it CAN_VIEW on the jobs to monitor;
+      # see README "Error messages".
       user_api_scopes:
         - sql
 

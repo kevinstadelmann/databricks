@@ -10,6 +10,12 @@ resources:
         # dev mode pauses it automatically; prod runs it
 
       max_concurrent_runs: 1
+      permissions:
+        # read-only, so the pipeline-monitor apps can show error messages of failed runs
+        - service_principal_name: ${var.monitor_app_service_principal}
+          level: CAN_VIEW
+        - service_principal_name: ${var.monitor_dash_app_service_principal}
+          level: CAN_VIEW
 
       email_notifications:
         on_failure:

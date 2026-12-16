@@ -3,6 +3,7 @@
 -- @param name_filter STRING
 -- @param owner STRING = all
 -- @param tag STRING
+-- @param run_status STRING = all
 with
 -- latest definition of every job in this workspace, filtered by team filters
 jobs as (
@@ -63,6 +64,12 @@ classified as (
     from runs
 ),
 
+-- runs matching the run-status filter ('all' = no filter; 'RUNNING' = not finished yet)
+matching as (
+    select * from classified
+    where :run_status = 'all' or coalesce(result_state, 'RUNNING') = :run_status
+),
+
 failed_tasks as (
     select
         job_run_id                                                              as run_id,
@@ -84,7 +91,7 @@ select
     coalesce(f.failed_tasks, '')                                                as failed_tasks,
     c.duration_s,
     j.owner
-from classified as c
+from matching as c
 inner join filtered_jobs as j on c.job_id = j.job_id
 left join failed_tasks as f on c.run_id = f.run_id
 where c.status = 'failed'

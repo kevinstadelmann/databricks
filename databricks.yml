@@ -35,6 +35,19 @@ variables:
       e.g. unified.dev_<you>_sharedmobility, matching the bundle's own dev prefix.
       In prod the prefix is dropped (unified.sharedmobility).
     default: dev_${workspace.current_user.short_name}
+  monitor_app_service_principal:
+    description: >
+      Service principal of the pipeline-monitor app (apps/pipeline-monitor). It gets CAN_VIEW on
+      the jobs so the app can show error messages of failed runs. Look its name up with
+      `databricks apps get pipeline-monitor` (service_principal_name).
+    lookup:
+      service_principal: "app-4mtqqa pipeline-monitor"
+  monitor_dash_app_service_principal:
+    description: >
+      Service principal of the Dash version of the monitor (apps/pipeline-monitor-dash), same
+      purpose: CAN_VIEW on the jobs for error messages of failed runs.
+    lookup:
+      service_principal: "app-4mtqqa pipeline-monitor-dash"
 
 targets:
   dev:

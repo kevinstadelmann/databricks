@@ -70,7 +70,7 @@ export function JobPage() {
       [...(runs.data ?? [])]
         .reverse()
         .filter((r) => r.result_state !== 'RUNNING')
-        .map((r) => ({ started: formatDateTime(r.started_at), duration_s: toNumber(r.duration_s) ?? 0 })),
+        .map((r) => ({ started_at: r.started_at, duration_s: toNumber(r.duration_s) ?? 0 })),
     [runs.data]
   );
 
@@ -179,7 +179,7 @@ export function JobPage() {
               <CardContent>
                 <BarChart
                   data={durationSeries}
-                  xKey="started"
+                  xKey="started_at"
                   yKey="duration_s"
                   colors={durationColors}
                   height={220}

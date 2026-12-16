@@ -14,22 +14,24 @@ import {
   TableRow,
   useAnalyticsQuery,
 } from '@databricks/appkit-ui/react';
-import { useMemo } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ExternalLink } from '../components/ExternalLink';
 import { FilterBar } from '../components/FilterBar';
 import { Kpi } from '../components/Kpi';
+import { DetailsToggle, RunErrorDetail, RunErrorSummary } from '../components/RunError';
 import { QueryError, QueryState } from '../components/QueryState';
 import { StatusBadge } from '../components/StatusBadge';
 import { useTokenColors } from '../lib/colors';
-import { useFilters } from '../lib/filters';
+import { RUN_STATUSES, useFilters } from '../lib/filters';
 import { formatAgo, formatCount, formatDateTime, formatDuration, formatPercent, toBool, toNumber } from '../lib/format';
 import { runUrl, useWorkspaceUrl } from '../lib/workspace';
 
 const OUTCOME_TOKENS = ['--success', '--destructive', '--muted-foreground'] as const;
 
 export function OverviewPage() {
-  const { queryParams, windowLabel, search } = useFilters();
+  const { filters, queryParams, windowLabel, search } = useFilters();
+  const statusLabel = RUN_STATUSES.find((x) => x.value === filters.status)?.label;
   const workspaceUrl = useWorkspaceUrl();
   const outcomeColors = useTokenColors(OUTCOME_TOKENS);
 
@@ -53,7 +55,8 @@ export function OverviewPage() {
               : 'All jobs healthy on their latest run'}
         </h2>
         <p className="text-sm text-muted-foreground">
-          Lakeflow jobs in this workspace, last {windowLabel}. Source: system.lakeflow
+          Lakeflow jobs in this workspace, last {windowLabel}
+          {statusLabel ? <> · only runs with status {statusLabel.toLowerCase()}</> : null}. Source: system.lakeflow
           {k.latestRunAt ? (
             <> · latest run seen {formatDateTime(k.latestRunAt)} (system tables lag a few minutes)</>
           ) : null}
@@ -115,7 +118,7 @@ export function OverviewPage() {
           ) : (
             <BarChart
               data={timeline.data}
-              xKey="period"
+              xKey="period_start"
               yKey={['succeeded', 'failed', 'other']}
               stacked
               colors={outcomeColors}
@@ -199,7 +202,10 @@ export function OverviewPage() {
       <Card>
         <CardHeader>
           <CardTitle>Recent failures</CardTitle>
-          <CardDescription>Failed runs in the last {windowLabel}, newest first (max. 100)</CardDescription>
+          <CardDescription>
+            Failed runs in the last {windowLabel}, newest first (max. 100). Error messages come from the run output of
+            the failed tasks.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <QueryState
@@ -214,39 +220,22 @@ export function OverviewPage() {
                     <TableHead>Started</TableHead>
                     <TableHead>Job</TableHead>
                     <TableHead>Result</TableHead>
-                    <TableHead>Failed tasks</TableHead>
+                    <TableHead>Error</TableHead>
                     <TableHead className="text-right">Duration</TableHead>
                     <TableHead>Run</TableHead>
+                    <TableHead>
+                      <span className="sr-only">Details</span>
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {rows.map((f) => (
-                    <TableRow key={f.run_id}>
-                      <TableCell className="whitespace-nowrap tabular-nums">{formatDateTime(f.started_at)}</TableCell>
-                      <TableCell>
-                        <Link
-                          to={`/jobs/${f.job_id}${detailSearch}`}
-                          className="text-primary underline-offset-4 hover:underline"
-                        >
-                          {f.job_name}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={f.result_state} />
-                        {f.termination_code ? (
-                          <span className="ml-2 text-xs text-muted-foreground">{f.termination_code}</span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        <code>{f.failed_tasks || '–'}</code>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{formatDuration(f.duration_s)}</TableCell>
-                      <TableCell>
-                        <ExternalLink href={runUrl(workspaceUrl, f.job_id, f.run_id)}>
-                          <span className="text-xs">{f.run_id}</span>
-                        </ExternalLink>
-                      </TableCell>
-                    </TableRow>
+                    <FailureRow
+                      key={f.run_id}
+                      failure={f}
+                      jobLink={`/jobs/${f.job_id}${detailSearch}`}
+                      runLink={runUrl(workspaceUrl, f.job_id, f.run_id)}
+                    />
                   ))}
                 </TableBody>
               </Table>
@@ -292,4 +281,58 @@ function summarize(rows: JobRow[] | null) {
     failingNow: all.filter((r) => r.last_status === 'failed').length,
     latestRunAt,
   };
+}
+
+interface Failure {
+  started_at: string;
+  job_name: string;
+  run_id: string;
+  result_state: string;
+  termination_code: string;
+  failed_tasks: string;
+  duration_s: number | string;
+}
+
+function FailureRow({ failure: f, jobLink, runLink }: { failure: Failure; jobLink: string; runLink: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Fragment>
+      <TableRow>
+        <TableCell className="whitespace-nowrap align-top tabular-nums">{formatDateTime(f.started_at)}</TableCell>
+        <TableCell className="align-top">
+          <Link to={jobLink} className="text-primary underline-offset-4 hover:underline">
+            {f.job_name}
+          </Link>
+          {f.failed_tasks ? (
+            <div className="mt-1 text-xs text-muted-foreground">
+              task <code>{f.failed_tasks}</code>
+            </div>
+          ) : null}
+        </TableCell>
+        <TableCell className="whitespace-nowrap align-top">
+          <StatusBadge status={f.result_state} />
+          {f.termination_code ? <div className="mt-1 text-xs text-muted-foreground">{f.termination_code}</div> : null}
+        </TableCell>
+        <TableCell className="max-w-xl align-top">
+          <RunErrorSummary runId={f.run_id} />
+        </TableCell>
+        <TableCell className="text-right align-top tabular-nums">{formatDuration(f.duration_s)}</TableCell>
+        <TableCell className="align-top">
+          <ExternalLink href={runLink}>
+            <span className="text-xs">{f.run_id}</span>
+          </ExternalLink>
+        </TableCell>
+        <TableCell className="align-top">
+          <DetailsToggle open={open} onToggle={() => setOpen((o) => !o)} />
+        </TableCell>
+      </TableRow>
+      {open ? (
+        <TableRow className="hover:bg-transparent">
+          <TableCell colSpan={7}>
+            <RunErrorDetail runId={f.run_id} />
+          </TableCell>
+        </TableRow>
+      ) : null}
+    </Fragment>
+  );
 }

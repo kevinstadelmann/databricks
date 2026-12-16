@@ -3,11 +3,11 @@
 A read-only Databricks App that shows the health of **all Lakeflow jobs in the workspace it is deployed to**, and what they produce:
 
 - **Jobs:** jobs failing on their latest run, success rate, failed runs, runs by outcome over time, and a jobs table with the failing ones first.
-- **Recent failures:** each failed run with its result, failed tasks and a link to the run in Databricks.
+- **Recent failures:** each failed run with its result, the failed tasks, **the error message** (parsed from the task's run output: dbt log, Python exception or error text; expandable to a longer excerpt) and a link to the run in Databricks.
 - **Job detail:** run history, the duration trend, and the tables the job wrote (outputs) and read (inputs).
 - **Outputs:** every Unity Catalog table written by a job, and how long ago it was last written. Stale tables are highlighted.
 
-Teams narrow the view with filters for time window, job name, owner and job tag (`team` or `team=finance`). Filters live in the URL, so a team can bookmark its own view.
+Teams narrow the view with filters for time window, job name, owner, run status (succeeded, failed, error, timed out, cancelled, skipped, blocked, running) and job tag (`team` or `team=finance`). Filters live in the URL, so a team can bookmark its own view.
 
 Built with [AppKit](https://developers.databricks.com/docs/appkit/v0/) (React + TypeScript) and the analytics plugin.
 
@@ -53,7 +53,7 @@ databricks apps get <team>-pipeline-monitor --profile <PROFILE> -o json   # "url
 
 Instead of `--var`, you can export `BUNDLE_VAR_sql_warehouse_id` and `BUNDLE_VAR_app_name`.
 
-**Who sees what:** every query runs **as the person viewing the app** (on-behalf-of user, `*.obo.sql` + the `sql` user API scope). The app's service principal has no access to system tables, so each viewer sees exactly what their own permissions allow. Viewers need:
+**Who sees what:** every query runs **as the person viewing the app** (on-behalf-of user, `*.obo.sql` + the `sql` user API scope). Error messages of failed runs are the one exception, see below. The app's service principal has no access to system tables, so each viewer sees exactly what their own permissions allow. Viewers need:
 
 - `CAN_USE` on the app and on the SQL warehouse
 - read access to `system.lakeflow` and `system.access`. Account admins have it. For everyone else, a metastore admin runs once per group:
@@ -67,6 +67,22 @@ Instead of `--var`, you can export `BUNDLE_VAR_sql_warehouse_id` and `BUNDLE_VAR
 Viewers without access get an in-app message explaining which grant they need.
 
 The deploy build doesn't run queries against the warehouse. It uses the committed query types in `shared/appkit-types/`. After changing a query, run `pnpm run typegen` locally and commit the result.
+
+### Error messages of failed runs
+
+The system tables only have result and termination codes. The actual message, such as the dbt
+error, a Python exception or the task's error text, comes from the Jobs API run output.
+Databricks Apps cannot call the Jobs API on behalf of the viewer (there is no `jobs` user
+API scope), so the app's **service principal** reads it. That needs `CAN_VIEW` on the jobs:
+
+- Jobs from a bundle: add to the job's `permissions`
+  `- service_principal_name: <app service principal id>` with `level: CAN_VIEW`
+  (`databricks apps get <app> -o json` shows `service_principal_client_id`).
+- Other jobs: `scripts/grant_job_view.sh <app-name> <PROFILE> [job-name-substring]`
+
+The app only shows a message if the viewer can see that run in the system tables. The app
+checks this as the viewer before reading the run output. Without the grant, the error
+column says the app needs `CAN_VIEW` on the job; everything else keeps working.
 
 ## Local development
 
@@ -91,10 +107,11 @@ databricks apps validate --profile <PROFILE>
 ```
 config/queries/          SQL (one file = one query key); all scoped by :workspaceId
 config/QUERIES.md        query and filter parameter reference
-server/server.ts         AppKit server: analytics plugin + /api/config (workspace URL for deep links)
+server/server.ts         AppKit server: analytics plugin, /api/config (workspace URL), /api/runs/:id/errors
+server/run-errors.ts     extracts the error message from a failed task's run output
 client/src/pages/        OverviewPage (Jobs), OutputsPage, JobPage
 client/src/components/   FilterBar, Kpi, StatusBadge, QueryState, ExternalLink
 client/src/lib/          URL filters, formatting, workspace links, theme colors
-scripts/                 grant_system_tables.sh (grant a group read access to system tables)
+scripts/                 grant_system_tables.sh (viewers' system-table access), grant_job_view.sh (app's CAN_VIEW on jobs)
 databricks.yml           portable bundle (warehouse + app name are variables)
 ```

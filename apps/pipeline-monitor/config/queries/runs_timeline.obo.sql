@@ -3,6 +3,7 @@
 -- @param name_filter STRING
 -- @param owner STRING = all
 -- @param tag STRING
+-- @param run_status STRING = all
 with
 -- latest definition of every job in this workspace, filtered by team filters
 jobs as (
@@ -63,15 +64,21 @@ classified as (
     from runs
 ),
 
+-- runs matching the run-status filter ('all' = no filter; 'RUNNING' = not finished yet)
+matching as (
+    select * from classified
+    where :run_status = 'all' or coalesce(result_state, 'RUNNING') = :run_status
+),
+
 bucketed as (
     select
         date_trunc(case when :window_hours <= 48 then 'HOUR' else 'DAY' end, started_at) as bucket,
         status
-    from classified
+    from matching
 )
 
 select
-    date_format(bucket, case when :window_hours <= 48 then 'MM-dd HH:00' else 'yyyy-MM-dd' end) as period,
+    bucket                                                                      as period_start,
     count_if(status = 'succeeded')                                              as succeeded,
     count_if(status = 'failed')                                                 as failed,
     count_if(status in ('other', 'running'))                                    as other

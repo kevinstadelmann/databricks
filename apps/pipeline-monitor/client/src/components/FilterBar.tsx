@@ -11,7 +11,7 @@ import {
   useAnalyticsQuery,
 } from '@databricks/appkit-ui/react';
 import { useEffect, useState } from 'react';
-import { ALL_OWNERS, WINDOWS, useFilters } from '../lib/filters';
+import { ALL_OWNERS, ALL_STATUSES, RUN_STATUSES, WINDOWS, useFilters } from '../lib/filters';
 
 // Text inputs apply after a short pause so every keystroke doesn't fire four queries.
 function useDebounced(value: string, onCommit: (v: string) => void, delayMs = 500) {
@@ -30,7 +30,7 @@ function useDebounced(value: string, onCommit: (v: string) => void, delayMs = 50
   return [draft, setDraft] as const;
 }
 
-export function FilterBar({ showWindow = true }: { showWindow?: boolean }) {
+export function FilterBar({ showWindow = true, showStatus = true }: { showWindow?: boolean; showStatus?: boolean }) {
   const { filters, setFilter } = useFilters();
   const owners = useAnalyticsQuery('owners', {});
   const [name, setName] = useDebounced(filters.name, (v) => setFilter('name', v));
@@ -81,6 +81,24 @@ export function FilterBar({ showWindow = true }: { showWindow?: boolean }) {
           </SelectContent>
         </Select>
       </div>
+      {showStatus && (
+        <div className="space-y-1.5">
+          <Label htmlFor="filter-status">Run status</Label>
+          <Select value={filters.status} onValueChange={(v) => setFilter('status', v)}>
+            <SelectTrigger id="filter-status" className="w-44">
+              <SelectValue placeholder="All statuses" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_STATUSES}>All statuses</SelectItem>
+              {RUN_STATUSES.map((s) => (
+                <SelectItem key={s.value} value={s.value}>
+                  {s.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
       <div className="space-y-1.5">
         <Label htmlFor="filter-tag">Job tag</Label>
         <Input
