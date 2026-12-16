@@ -1,0 +1,40 @@
+# Fails on purpose: a test case for the pipeline-monitor apps (apps/pipeline-monitor*).
+# prepare succeeds, validate raises a data-quality error, publish is skipped (upstream failed).
+# No schedule and no failure e-mails; run it by hand:
+#
+#   databricks bundle run failure_demo
+resources:
+  jobs:
+    failure_demo:
+      name: failure_demo
+      description: Fails on purpose, to test how the pipeline-monitor apps show failed Python tasks.
+      tags:
+        purpose: monitor-test
+      max_concurrent_runs: 1
+      timeout_seconds: 900
+      permissions:
+        # read-only, so the pipeline-monitor apps can show error messages of failed runs
+        - service_principal_name: ${var.monitor_app_service_principal}
+          level: CAN_VIEW
+        - service_principal_name: ${var.monitor_dash_app_service_principal}
+          level: CAN_VIEW
+      tasks:
+        - task_key: prepare
+          notebook_task:
+            notebook_path: ../src/notebooks/failure_demo.py
+            base_parameters:
+              step: prepare
+        - task_key: validate
+          depends_on:
+            - task_key: prepare
+          notebook_task:
+            notebook_path: ../src/notebooks/failure_demo.py
+            base_parameters:
+              step: validate
+        - task_key: publish
+          depends_on:
+            - task_key: validate
+          notebook_task:
+            notebook_path: ../src/notebooks/failure_demo.py
+            base_parameters:
+              step: publish
