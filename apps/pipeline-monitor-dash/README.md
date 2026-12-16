@@ -50,7 +50,7 @@ debug mode. Never set it in `app.yaml`.
 
 ```
 app.py            layout, routing, filters (URL), all callbacks
-backend.py        queries as the viewer, connection reuse, per-viewer cache, run errors as the SP
+backend.py        queries as the viewer (statement API), per-viewer cache, prefetch, run errors as the SP
 run_errors.py     error message from run output (dbt logs, Python traces, …): port of server/run-errors.ts
 formatting.py     numbers, durations, times
 queries/          copy of ../pipeline-monitor/config/queries/*.obo.sql (scripts/sync_queries.sh, checked by a test)
@@ -61,9 +61,18 @@ databricks.yml    portable bundle: app, `sql` user scope, warehouse CAN_USE
 
 ## Performance notes
 
-- Opening a warehouse session takes ~5 s and closing it ~3 s, so `backend.py` keeps idle connections per viewer
-  (15 min) and reuses them.
-- Results are cached per viewer for 5 minutes (system tables refresh every few minutes anyway); error messages for
-  24 h (a finished run doesn't change).
-- The overview fires its 4 queries in parallel (one Dash callback each). On a small warehouse the first load of a
-  viewer takes ~1 min; after that, ~10–15 s for a new filter and instant for cached ones.
+On a small warehouse, a system-table query costs a few seconds, mostly planning. The app keeps
+waiting to a minimum:
+
+- Queries go through the SQL Statement Execution API (REST), like AppKit. The Python SQL connector
+  opens a warehouse session per connection (~5 s), which made the first load ~3× slower.
+- At startup the app loads its credentials, looks up the workspace and opens the HTTPS connection
+  (`backend.warm_up`), so the first viewer doesn't pay for that.
+- Results are cached per viewer. Up to 10 minutes old they're served as they are. Up to an hour
+  old they're served at once and refreshed in the background. Identical queries that are already
+  running are shared, not repeated.
+- After the overview loads, the Outputs page is prefetched, and the other way round, so switching
+  pages is instant.
+- The owner list loads after the page's main data. Without filters it is taken from the overview
+  and needs no query of its own.
+- Each query's duration is logged (`query <name>: <rows> rows in <s> s`; see `databricks apps logs`).

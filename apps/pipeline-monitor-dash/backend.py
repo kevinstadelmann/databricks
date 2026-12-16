@@ -12,35 +12,41 @@ Identity model, same as the AppKit version of this app:
 
 from __future__ import annotations
 
-import atexit
 import logging
 import os
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import date, datetime
 from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any
 
+import requests
 from cachetools import TTLCache
-from databricks import sql
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.core import Config
 from flask import has_request_context, request
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from run_errors import TaskError, summarize_task_error
 
 log = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 QUERY_DIR = Path(__file__).parent / "queries"
 LOCAL_DEV = os.environ.get("LOCAL_DEV") == "1"
 
-# Query results are cached per viewer for a few minutes: system tables only refresh every
-# few minutes anyway, and each query costs several seconds on a small warehouse.
-_results: TTLCache = TTLCache(maxsize=2000, ttl=300)
+# Query results are cached per viewer. Each system-table query costs several seconds on a small
+# warehouse (mostly planning), and the tables only refresh every few minutes anyway. Results
+# younger than FRESH_S are served as they are; older ones (up to MAX_AGE_S) are served at once
+# and refreshed in the background, so the next view is current without anyone waiting.
+FRESH_S = 600
+MAX_AGE_S = 3600
+_results: TTLCache = TTLCache(maxsize=2000, ttl=MAX_AGE_S)  # key -> (fetched_at, rows)
 _errors: TTLCache = TTLCache(maxsize=1000, ttl=24 * 3600)  # finished runs never change
 _lock = threading.Lock()
-_pool = ThreadPoolExecutor(max_workers=4)
+_pool = ThreadPoolExecutor(max_workers=8)
 
 # Jobs API result states that mean the task itself failed (UPSTREAM_FAILED is a consequence).
 FAILED_TASK_STATES = {"FAILED", "TIMEDOUT"}
@@ -50,9 +56,15 @@ class NotAuthenticated(RuntimeError):
     pass
 
 
+_config_lock = threading.Lock()
+
+
 @lru_cache(maxsize=1)
 def _config() -> Config:
-    return Config()  # app service principal when deployed, CLI profile locally
+    # app service principal when deployed, CLI profile locally; built once even when the first
+    # callbacks arrive in parallel (building it can take seconds)
+    with _config_lock:
+        return Config()
 
 
 @lru_cache(maxsize=1)
@@ -60,9 +72,13 @@ def _app_client() -> WorkspaceClient:
     return WorkspaceClient(config=_config())
 
 
+_workspace_id_lock = threading.Lock()
+
+
 @lru_cache(maxsize=1)
 def workspace_id() -> str:
-    return str(_app_client().get_workspace_id())
+    with _workspace_id_lock:
+        return str(_app_client().get_workspace_id())
 
 
 def workspace_url() -> str:
@@ -89,83 +105,182 @@ def _viewer() -> tuple[str, str | None]:
     raise NotAuthenticated("No user token: open the app through Databricks (user authorization).")
 
 
-def _connect(token: str | None):
-    cfg = _config()
-    host = (cfg.host or "").removeprefix("https://").rstrip("/")
-    http_path = f"/sql/1.0/warehouses/{os.environ['DATABRICKS_WAREHOUSE_ID']}"
-    if token:
-        return sql.connect(server_hostname=host, http_path=http_path, access_token=token)
-    return sql.connect(server_hostname=host, http_path=http_path, credentials_provider=lambda: cfg.authenticate)
+# --------------------------------------------------------------------------- SQL execution
+#
+# Queries go through the SQL Statement Execution API (REST), like AppKit does. The Python SQL
+# connector opens a warehouse session per connection (~5 s, and ~3 s to close it), which made
+# the first page load about three times slower.
+
+_STATEMENTS = "/api/2.0/sql/statements"
+_WAIT = "30s"  # the API holds the request up to this long, then we poll
+_DEADLINE_S = 170  # below gunicorn's 180 s timeout
+
+_http = requests.Session()
+# Reset connections happen now and then; retrying a read-only SELECT is harmless.
+_http.mount(
+    "https://",
+    HTTPAdapter(max_retries=Retry(total=4, connect=4, read=3, status=0, backoff_factor=0.3, allowed_methods=None)),
+)
 
 
-# Opening a warehouse session costs ~5 s and closing ~3 s, more than most queries take. Keep
-# idle connections per viewer (keyed by viewer + token, so a refreshed token gets a new one)
-# and reuse them; drop them after a while.
-_IDLE_SECONDS = 15 * 60
-_idle: dict[tuple[str, str | None], list[tuple[float, Any]]] = {}
+class QueryFailed(RuntimeError):
+    pass
 
 
-def _close_quietly(conn: Any) -> None:
-    try:
-        conn.close()
-    except Exception:
-        log.debug("closing a warehouse connection failed", exc_info=True)
+def _auth_headers(token: str | None) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"} if token else _config().authenticate()
 
 
-@contextmanager
-def _connection(viewer: str, token: str | None):
-    key = (viewer, token)
-    conn = None
-    now = time.monotonic()
+def _param(name: str, value: Any) -> dict[str, Any]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return {"name": name, "value": None if value is None else str(value), "type": "STRING"}
+    return {"name": name, "value": str(value), "type": "INT"}
+
+
+def _convert(type_name: str, value: str | None) -> Any:
+    """JSON_ARRAY results are strings; give them the Python types the UI expects."""
+    if value is None:
+        return None
+    if type_name in ("INT", "LONG", "SHORT", "BYTE"):
+        return int(value)
+    if type_name in ("DOUBLE", "FLOAT", "DECIMAL"):
+        return float(value)
+    if type_name == "BOOLEAN":
+        return value == "true"
+    if type_name in ("TIMESTAMP", "TIMESTAMP_NTZ"):
+        return datetime.fromisoformat(value)
+    if type_name == "DATE":
+        return date.fromisoformat(value)
+    return value
+
+
+def _call(method: str, path: str, token: str | None, **kwargs: Any) -> dict[str, Any]:
+    r = _http.request(method, workspace_url() + path, headers=_auth_headers(token), timeout=60, **kwargs)
+    if r.status_code >= 400:
+        try:
+            message = r.json().get("message") or r.text
+        except ValueError:
+            message = r.text
+        raise QueryFailed(f"{r.status_code}: {message}"[:500])
+    return r.json()
+
+
+def _execute(token: str | None, statement: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    body = {
+        "statement": statement,
+        "warehouse_id": os.environ["DATABRICKS_WAREHOUSE_ID"],
+        "parameters": [_param(k, v) for k, v in params.items()],
+        "wait_timeout": _WAIT,
+        "on_wait_timeout": "CONTINUE",
+        "disposition": "INLINE",
+        "format": "JSON_ARRAY",
+    }
+    deadline = time.monotonic() + _DEADLINE_S
+    resp = _call("POST", _STATEMENTS, token, json=body)
+    while resp["status"]["state"] in ("PENDING", "RUNNING"):
+        if time.monotonic() > deadline:
+            _call("POST", f"{_STATEMENTS}/{resp['statement_id']}/cancel", token)
+            raise QueryFailed("The query took too long and was cancelled. Try a shorter window.")
+        time.sleep(1)
+        resp = _call("GET", f"{_STATEMENTS}/{resp['statement_id']}", token)
+    if resp["status"]["state"] != "SUCCEEDED":
+        raise QueryFailed(resp["status"].get("error", {}).get("message") or resp["status"]["state"])
+
+    columns = [(c["name"], c["type_name"]) for c in resp["manifest"]["schema"]["columns"]]
+    rows: list[dict[str, Any]] = []
+    result = resp.get("result") or {}
+    while True:
+        rows += [{n: _convert(t, v) for (n, t), v in zip(columns, row)} for row in result.get("data_array") or []]
+        link = result.get("next_chunk_internal_link")
+        if not link:
+            return rows
+        result = _call("GET", link, token)
+
+
+# Running queries per (viewer, query, params): a second caller waits for the first instead of
+# running the same query again (e.g. a prefetch that is still running when the user clicks).
+_inflight: dict[tuple, Future] = {}
+
+
+def _cached_query(viewer: str, token: str | None, name: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    key = (viewer, name, tuple(sorted(params.items())))
     with _lock:
-        pool = _idle.get(key, [])
-        while pool and conn is None:
-            since, candidate = pool.pop()
-            if now - since < _IDLE_SECONDS:
-                conn = candidate
-            else:
-                _pool.submit(_close_quietly, candidate)
-        # sweep pools of other viewers whose tokens have gone stale
-        for other in [k for k, v in _idle.items() if k != key and all(now - t >= _IDLE_SECONDS for t, _ in v)]:
-            for _, stale in _idle.pop(other):
-                _pool.submit(_close_quietly, stale)
-    if conn is None:
-        conn = _connect(token)
+        hit = _results.get(key)
+        future = _inflight.get(key)
+    if hit is not None:
+        fetched_at, rows = hit
+        if time.monotonic() - fetched_at > FRESH_S and future is None:
+            _pool.submit(_refresh, key, token, name, params)
+        return rows
+    if future is not None:
+        return future.result()
+    return _refresh(key, token, name, params)
+
+
+def _refresh(key: tuple, token: str | None, name: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Run the query unless it is already running for this key; then wait for that run."""
+    with _lock:
+        future = _inflight.get(key)
+        owner = future is None
+        if owner:
+            future = _inflight[key] = Future()
+    if not owner:
+        return future.result()
+
+    started = time.monotonic()
     try:
-        yield conn
-    except Exception:
-        _pool.submit(_close_quietly, conn)  # don't reuse a connection in an unknown state
+        rows = _execute(token, _load_sql(name), {"workspaceId": workspace_id(), **params})
+        log.info("query %s: %d rows in %.1f s", name, len(rows), time.monotonic() - started)
+    except BaseException as e:
+        with _lock:
+            _inflight.pop(key, None)
+        future.set_exception(e)
+        log.info("query %s failed after %.1f s: %s", name, time.monotonic() - started, e)
         raise
     with _lock:
-        _idle.setdefault(key, []).append((time.monotonic(), conn))
+        _results[key] = (time.monotonic(), rows)
+        _inflight.pop(key, None)
+    future.set_result(rows)
+    return rows
 
 
-@atexit.register
-def _close_all() -> None:
-    with _lock:
-        conns = [c for pool in _idle.values() for _, c in pool]
-        _idle.clear()
-    for conn in conns:
-        _close_quietly(conn)
+def warm_up() -> None:
+    """Load credentials, look up the workspace and open the HTTPS connection before the first
+    viewer arrives (seconds otherwise spent on the first page load). Runs no query."""
+    try:
+        started = time.monotonic()
+        workspace_id()
+        _call("GET", f"/api/2.0/sql/warehouses/{os.environ['DATABRICKS_WAREHOUSE_ID']}", None)
+        log.info("warm-up done in %.1f s", time.monotonic() - started)
+    except Exception:
+        log.warning("warm-up failed", exc_info=True)
 
 
 def run_query(name: str, **params: Any) -> list[dict[str, Any]]:
     """Run config query `name` as the viewer, scoped to this workspace. Rows as dicts."""
     viewer, token = _viewer()
-    key = (viewer, name, tuple(sorted(params.items())))
-    with _lock:
-        if key in _results:
-            return _results[key]
+    return _cached_query(viewer, token, name, params)
 
-    bound = {"workspaceId": workspace_id(), **params}
-    with _connection(viewer, token) as conn, conn.cursor() as cur:
-        cur.execute(_load_sql(name), bound)
-        columns = [c[0] for c in cur.description]
-        rows = [dict(zip(columns, row)) for row in cur.fetchall()]
 
+def remember(name: str, rows: list[dict[str, Any]], **params: Any) -> None:
+    """Store rows for query `name` that the current viewer already got another way."""
+    viewer, _ = _viewer()
     with _lock:
-        _results[key] = rows
-    return rows
+        _results[(viewer, name, tuple(sorted(params.items())))] = (time.monotonic(), rows)
+
+
+def prefetch(name: str, **params: Any) -> None:
+    """Start `name` for the current viewer in the background, so a page they're likely to open
+    next is already cached. Errors are ignored here; the page reports them when it asks."""
+    viewer, token = _viewer()
+
+    def run() -> None:
+        try:
+            _cached_query(viewer, token, name, params)
+        except Exception:
+            log.info("prefetch of %s failed", name, exc_info=True)
+
+    _pool.submit(run)
 
 
 def _load_run_errors(run_id: int) -> list[TaskError]:

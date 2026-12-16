@@ -11,6 +11,7 @@ Filters live in the URL (?window=168&name=etl&owner=…&tag=team=x&status=FAILED
 from __future__ import annotations
 
 import os
+import threading
 from typing import Any
 from urllib.parse import parse_qs, urlencode
 
@@ -44,6 +45,7 @@ app = Dash(
     suppress_callback_exceptions=True,  # page components are created by the router
 )
 server = app.server
+threading.Thread(target=backend.warm_up, daemon=True).start()
 
 
 # --------------------------------------------------------------------------- filters / URL
@@ -193,7 +195,13 @@ def filter_bar(f: dict[str, Any], show_status: bool = True) -> dbc.Row:
             field("Job name contains", dbc.Input(id="f-name", value=f["name"], placeholder="e.g. etl, dbt", debounce=True, size="sm")),
             field(
                 "Owner",
-                dcc.Dropdown(id="f-owner", value=f["owner"], options=[{"label": "All owners", "value": "all"}], clearable=False),
+                dcc.Dropdown(
+                    id="f-owner",
+                    value=f["owner"],
+                    options=[{"label": "All owners", "value": "all"}]
+                    + ([{"label": f["owner"], "value": f["owner"]}] if f["owner"] != "all" else []),
+                    clearable=False,
+                ),
                 style={"minWidth": "16rem"},
             ),
             # kept in the layout on every page so the URL callback always has all inputs
@@ -215,6 +223,8 @@ def filter_bar(f: dict[str, Any], show_status: bool = True) -> dbc.Row:
 
 # --------------------------------------------------------------------------- layout / routing
 
+# Brand left, page navigation centered: a three-column grid keeps the links in the middle
+# of the screen whatever the brand's width.
 navbar = dbc.Navbar(
     dbc.Container(
         [
@@ -223,17 +233,20 @@ navbar = dbc.Navbar(
                     html.I(className="bi bi-activity me-2 text-primary"),
                     "Pipeline Monitor ",
                     dbc.Badge("Dash", color="secondary", className="ms-1"),
-                ]
+                ],
             ),
             dbc.Nav(
                 [
-                    dbc.NavLink("Jobs", id="nav-jobs", href="/", active="exact"),
-                    dbc.NavLink("Outputs", id="nav-outputs", href="/outputs", active="exact"),
+                    dbc.NavLink([html.I(className="bi bi-list-check me-2"), "Jobs"], id="nav-jobs", href="/", active="exact"),
+                    dbc.NavLink([html.I(className="bi bi-table me-2"), "Outputs"], id="nav-outputs", href="/outputs", active="exact"),
                 ],
                 pills=True,
+                className="nav-main gap-1 flex-row",
             ),
+            html.Div(),
         ],
         fluid=True,
+        className="navbar-grid",
     ),
     color=None,
     className="border-bottom mb-2 bg-body-tertiary",
@@ -355,14 +368,25 @@ def keep_filters_in_nav(search):
     return f"/{search or ''}", f"/outputs{search or ''}"
 
 
-@callback(Output("f-owner", "options"), Input("f-owner", "id"))
-def owner_options(_):
+# Owner options load after the page's main data, so the (small) owners query doesn't compete
+# with it for the warehouse. Without filters the overview already has every job's owner.
+def _owner_options() -> list[dict[str, str]]:
     options = [{"label": "All owners", "value": "all"}]
     try:
         options += [{"label": r["owner"], "value": r["owner"]} for r in backend.run_query("owners")]
     except Exception:
         server.logger.warning("could not load owners", exc_info=True)
     return options
+
+
+@callback(Output("f-owner", "options", allow_duplicate=True), Input("jobs-table", "children"), prevent_initial_call=True)
+def owner_options_overview(_):
+    return _owner_options()
+
+
+@callback(Output("f-owner", "options", allow_duplicate=True), Input("outputs-table", "children"), prevent_initial_call=True)
+def owner_options_outputs(_):
+    return _owner_options()
 
 
 # --------------------------------------------------------------------------- overview
@@ -427,6 +451,11 @@ def overview_jobs(window, name, owner, tag, status):
             "",
             query_error(e),
         )
+    # The overview's own queries are done or running: warm the Outputs page for this viewer.
+    backend.prefetch("table_outputs", **query_params(window, name, owner, tag))
+    if not (name or tag) and owner in (None, "all") and status in (None, "all"):
+        # unfiltered, these rows hold every job, so the owner list needs no query of its own
+        backend.remember("owners", [{"owner": o} for o in sorted({r["owner"] for r in rows if r["owner"]})])
 
     # Headline numbers summed from the per-job rows (one warehouse query fewer).
     total = lambda k: sum(to_number(r[k]) or 0 for r in rows)
@@ -659,12 +688,16 @@ def error_cell(value: Any) -> Any:
     Input("f-name", "value"),
     Input("f-owner", "value"),
     Input("f-tag", "value"),
+    State("f-status", "value"),
 )
-def outputs_table(window, name, owner, tag):
+def outputs_table(window, name, owner, tag, status):
     try:
         rows = backend.run_query("table_outputs", **query_params(window, name, owner, tag))
     except Exception as e:  # noqa: BLE001
         return query_error(e)
+    # Warm the Jobs page for this viewer (it is one click away).
+    for query in ("jobs_overview", "runs_timeline", "recent_failures"):
+        backend.prefetch(query, **query_params(window, name, owner, tag), run_status=status or "all")
     if not rows:
         return empty(f"No job matching the filters wrote a Unity Catalog table in the last {window_label(window)}.")
 
