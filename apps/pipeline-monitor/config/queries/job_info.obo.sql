@@ -12,7 +12,10 @@ select
     paused,
     timeout_seconds,
     deployment.kind                                             as deployment_kind,
-    to_json(tags)                                               as tags,
+    -- plain "k=v, k2=v2" text: JSON text would be parsed into an object on the client
+    array_join(
+        array_sort(transform(map_entries(tags), t -> concat(t.key, '=', t.value))), ', '
+    )                                                           as tags,
     create_time,
     change_time,
     delete_time

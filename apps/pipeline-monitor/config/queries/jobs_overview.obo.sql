@@ -1,4 +1,6 @@
 -- One row per job: last outcome, reliability and duration in the window.
+-- The overview's headline numbers are summed from these rows in the browser (one query
+-- fewer: each system-table query costs several seconds on a small warehouse).
 -- @param window_hours INT = 24
 -- @param name_filter STRING
 -- @param owner STRING = all
@@ -69,6 +71,7 @@ per_job as (
         count(*)                                                                as runs,
         count_if(status = 'succeeded')                                          as succeeded,
         count_if(status = 'failed')                                             as failed,
+        count_if(status = 'running')                                            as running,
         max(started_at)                                                         as last_started_at,
         max_by(status, started_at)                                              as last_status,
         max_by(run_id, started_at)                                              as last_run_id,
@@ -88,6 +91,7 @@ select
     coalesce(p.runs, 0)                                                         as runs,
     coalesce(p.succeeded, 0)                                                    as succeeded,
     coalesce(p.failed, 0)                                                       as failed,
+    coalesce(p.running, 0)                                                      as running,
     try_divide(p.succeeded, p.succeeded + p.failed)                             as success_rate,
     coalesce(p.last_status, 'no runs')                                          as last_status,
     p.last_started_at,

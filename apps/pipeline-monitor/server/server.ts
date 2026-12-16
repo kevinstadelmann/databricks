@@ -20,7 +20,13 @@ async function resolveWorkspaceUrl(): Promise<string> {
 }
 
 createApp({
-  plugins: [analytics(), server()],
+  plugins: [
+    // System-table queries take 5-10 s each, and several run in parallel per page. On a small
+    // warehouse they queue, so the default 18 s timeout would abort them and the client would
+    // keep retrying.
+    analytics({ timeout: 120_000 }),
+    server(),
+  ],
   onPluginsReady(appkit) {
     appkit.server.extend((app) => {
       app.get('/api/config', (_req, res) => {

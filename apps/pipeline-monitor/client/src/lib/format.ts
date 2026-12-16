@@ -5,6 +5,10 @@ export const toNumber = (value: number | string | null | undefined): number | nu
   return Number.isFinite(n) ? n : null;
 };
 
+// Booleans also arrive as strings ("true" / "false") in JSON results.
+export const toBool = (value: boolean | string | null | undefined): boolean =>
+  value === true || (typeof value === 'string' && value.toLowerCase() === 'true');
+
 export const formatCount = (value: number | string | null | undefined): string => {
   const n = toNumber(value);
   return n === null ? '–' : n.toLocaleString();

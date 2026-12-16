@@ -127,6 +127,8 @@ declare module "@databricks/appkit-ui/react" {
           succeeded: number;
           /** @sqlType BIGINT */
           failed: number;
+          /** @sqlType BIGINT */
+          running: number;
           /** @sqlType DOUBLE */
           success_rate: number;
           /** @sqlType STRING */
@@ -141,37 +143,6 @@ declare module "@databricks/appkit-ui/react" {
           median_duration_s: number;
           /** @sqlType BIGINT */
           max_duration_s: number;
-        }>;
-      };
-    kpis: {
-        name: "kpis";
-        parameters: {
-          /** STRING - use sql.string() */
-          name_filter: SQLStringMarker;
-          /** STRING - use sql.string() */
-          owner: SQLStringMarker;
-          /** STRING - use sql.string() */
-          tag: SQLStringMarker;
-          /** INT - use sql.int() */
-          window_hours: SQLNumberMarker;
-        };
-        result: Array<{
-          /** @sqlType BIGINT */
-          jobs: number;
-          /** @sqlType BIGINT */
-          runs: number;
-          /** @sqlType BIGINT */
-          succeeded: number;
-          /** @sqlType BIGINT */
-          failed: number;
-          /** @sqlType BIGINT */
-          running: number;
-          /** @sqlType DOUBLE */
-          success_rate: number;
-          /** @sqlType BIGINT */
-          jobs_failing_now: number;
-          /** @sqlType TIMESTAMP */
-          system_data_until: string;
         }>;
       };
     owners: {

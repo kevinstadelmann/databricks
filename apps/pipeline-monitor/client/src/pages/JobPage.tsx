@@ -30,7 +30,7 @@ import { QueryError, QueryState } from '../components/QueryState';
 import { StatusBadge } from '../components/StatusBadge';
 import { useTokenColors } from '../lib/colors';
 import { WINDOWS, useFilters } from '../lib/filters';
-import { formatAgo, formatCount, formatDateTime, formatDuration, formatPercent, toNumber } from '../lib/format';
+import { formatAgo, formatCount, formatDateTime, formatDuration, formatPercent, toBool, toNumber } from '../lib/format';
 import { jobUrl, runUrl, tableUrl, useWorkspaceUrl } from '../lib/workspace';
 
 const FAILED = new Set(['FAILED', 'ERROR', 'TIMED_OUT']);
@@ -74,6 +74,7 @@ export function JobPage() {
     [runs.data]
   );
 
+  const lineageCount = (n: number) => (lineage.data === null ? '' : ` (${n})`);
   const outputs = (lineage.data ?? []).filter((l) => l.direction === 'output');
   const inputs = (lineage.data ?? []).filter((l) => l.direction === 'input');
 
@@ -101,10 +102,10 @@ export function JobPage() {
           <p className="text-sm text-muted-foreground">
             Owner {job.owner} · {job.cron ? <code>{job.cron}</code> : job.trigger_type || 'manual'}
             {job.timezone ? ` (${job.timezone})` : ''}
-            {job.paused ? ' · paused' : ''}
+            {toBool(job.paused) ? ' · paused' : ''}
             {job.deployment_kind ? ` · deployed via ${job.deployment_kind.toLowerCase()}` : ''}
             {job.delete_time ? ' · deleted' : ''}
-            {job.tags && job.tags !== '{}' ? (
+            {typeof job.tags === 'string' && job.tags !== '' ? (
               <>
                 {' '}
                 · tags <code>{job.tags}</code>
@@ -164,8 +165,8 @@ export function JobPage() {
       <Tabs defaultValue="runs">
         <TabsList>
           <TabsTrigger value="runs">Runs</TabsTrigger>
-          <TabsTrigger value="outputs">Output tables ({outputs.length})</TabsTrigger>
-          <TabsTrigger value="inputs">Input tables ({inputs.length})</TabsTrigger>
+          <TabsTrigger value="outputs">Output tables{lineageCount(outputs.length)}</TabsTrigger>
+          <TabsTrigger value="inputs">Input tables{lineageCount(inputs.length)}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="runs" className="space-y-4">

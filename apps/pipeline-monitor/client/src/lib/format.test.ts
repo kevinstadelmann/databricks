@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { formatAgo, formatCount, formatDuration, formatPercent, hoursSince, toNumber } from './format';
+import { toBool, formatAgo, formatCount, formatDuration, formatPercent, hoursSince, toNumber } from './format';
 
 describe('toNumber', () => {
   test('parses numeric strings from the warehouse', () => {
@@ -35,5 +35,16 @@ describe('formatters', () => {
     expect(formatAgo('2026-12-10T12:00:00Z', now)).toBe('6 days ago');
     expect(formatAgo('', now)).toBe('–');
     expect(hoursSince('2026-12-16T09:00:00Z', now)).toBe(3);
+  });
+});
+
+describe('toBool', () => {
+  test('handles booleans and their string form', () => {
+    expect(toBool(true)).toBe(true);
+    expect(toBool('true')).toBe(true);
+    expect(toBool('false')).toBe(false);
+    expect(toBool(false)).toBe(false);
+    expect(toBool('')).toBe(false);
+    expect(toBool(null)).toBe(false);
   });
 });
