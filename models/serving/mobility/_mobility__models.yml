@@ -1,0 +1,58 @@
+version: 2
+
+models:
+  - name: dim_mobility_providers
+    description: Current shared mobility providers in Switzerland (bikes, e-scooters, cars, ...).
+    columns:
+      - name: provider_id
+        data_tests: [unique, not_null]
+
+  - name: dim_mobility_stations
+    description: Current stations / pick-up points with provider, location and H3 cell.
+    columns:
+      - name: station_id
+        data_tests: [unique, not_null]
+      - name: h3_cell_r8
+        description: H3 cell (resolution 8) of the station, for joining with fct_vehicle_availability.
+
+  - name: fct_vehicle_availability
+    description: >
+      Free-floating vehicles per 15-minute snapshot, provider and H3 cell
+      (resolution 8, about 0.7 km²). Times in UTC and Europe/Zurich.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [snapshot_at, provider_id, h3_cell_r8]
+          config:
+            where: "snapshot_date_local >= current_date() - 1"
+    columns:
+      - name: vehicles_available
+        description: Vehicles neither reserved nor disabled.
+      - name: provider_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_mobility_providers')
+                field: provider_id
+              config:
+                where: "snapshot_date_local >= current_date() - 1"
+                severity: warn
+
+  - name: fct_station_availability_hourly
+    description: Hourly availability per station (average / min / max, share of time empty).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [station_id, hour_start]
+          config:
+            where: "date_local >= current_date() - 1"
+    columns:
+      - name: share_of_time_empty
+        description: Fraction of the hour's snapshots in which no vehicle was available.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+              config:
+                where: "date_local >= current_date() - 1"

@@ -9,7 +9,7 @@ orders as (
         order_date,
         order_status,
         sales_channel
-    from {{ ref('stg_shop__orders') }}
+    from {{ ref('shop__orders') }}
 )
 
 select

@@ -3,7 +3,7 @@
 {% set shipping_fee = 6.90 %}
 
 with orders as (
-    select * from {{ ref('stg_shop__orders') }}
+    select * from {{ ref('shop__orders') }}
 ),
 
 items as (
@@ -30,7 +30,7 @@ payments as (
         -- the "main" method is the one that paid the most
         max_by(payment_method, case when payment_status = 'success' then amount end)
             as primary_payment_method
-    from {{ ref('stg_shop__payments') }}
+    from {{ ref('shop__payments') }}
     group by order_id
 ),
 

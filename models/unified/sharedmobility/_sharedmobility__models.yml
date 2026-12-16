@@ -1,0 +1,57 @@
+version: 2
+
+# Tests only look at the last 2 days: the tables grow forever, and older
+# snapshots were already tested when they were loaded.
+models:
+  - name: sharedmobility__vehicle_status
+    description: >
+      History of every free-floating shared vehicle in Switzerland, one row per
+      vehicle per snapshot (every 15 min). Source: sharedmobility.ch,
+      Swiss Federal Office of Energy (GBFS free_bike_status).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [snapshot_at, vehicle_id]
+          config:
+            where: "snapshot_date >= current_date() - 1"
+    columns:
+      - name: snapshot_at
+        description: When the crawler took the snapshot (UTC), from the landing file name.
+        data_tests:
+          - not_null:
+              config:
+                where: "snapshot_date >= current_date() - 1"
+      - name: vehicle_id
+        description: GBFS bike_id. Rotated by the provider after each trip.
+        data_tests:
+          - not_null:
+              config:
+                where: "snapshot_date >= current_date() - 1"
+      - name: provider_id
+        data_tests:
+          - not_null:
+              config:
+                where: "snapshot_date >= current_date() - 1"
+      - name: source_file
+        description: Landing file the row was loaded from (lineage back to the raw response).
+
+  - name: sharedmobility__station_status
+    description: >
+      Availability history of all stations / pick-up points, one row per station
+      per snapshot (every 15 min). Source: sharedmobility.ch (GBFS station_status).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [snapshot_at, station_id]
+          config:
+            where: "snapshot_date >= current_date() - 1"
+    columns:
+      - name: station_id
+        data_tests:
+          - not_null:
+              config:
+                where: "snapshot_date >= current_date() - 1"
+      - name: num_vehicles_available
+        description: GBFS num_bikes_available (all vehicle types, not only bikes).
+      - name: num_docks_available
+        description: Free docks. Null when unknown or reported as "unlimited".

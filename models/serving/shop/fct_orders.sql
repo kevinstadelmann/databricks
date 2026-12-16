@@ -16,7 +16,7 @@ with orders as (
 
     {% if is_incremental() %}
         -- small lookback window catches late-arriving updates
-        where new_rows.updated_at > (  -- noqa: RF03
+        where new_rows.updated_at > (
             select coalesce(max(loaded.updated_at), timestamp '1900-01-01') - interval 3 days
             from {{ this }} as loaded
         )

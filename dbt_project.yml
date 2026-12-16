@@ -8,24 +8,40 @@ model-paths: ["models"]
 test-paths: ["tests"]
 seed-paths: ["seeds"]
 macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
 
 clean-targets:
   - target
   - dbt_packages
 
-# Each layer lands in its own schema. In dev the schemas get prefixed with
-# your personal schema (see macros/generate_schema_name.sql), e.g.
-#   dev:  dbt_<you>_staging, dbt_<you>_marts
-#   prod: staging, marts
+# Three catalogs, one schema per source (landing/unified) or domain (serving):
+#
+#   landing.<source>   data as the source system delivers it: crawler files in
+#                      volumes (written by Python jobs), seeds
+#   unified.<source>   cleaned, typed, deduplicated history, kept forever;
+#                      dbt snapshots (SCD2) of master data
+#   serving.<domain>   modelled data for dashboards and applications
+#
+# In dev every schema gets your prefix (macros/generate_schema_name.sql), e.g.
+#   unified.dev_<you>_sharedmobility   vs.   prod: unified.sharedmobility
+# Table names drop the "<schema>__" prefix (macros/generate_alias_name.sql), e.g.
+#   model shop__customers -> unified.shop.customers
+vars:
+  landing_catalog: landing
+  unified_catalog: unified
+  serving_catalog: serving
+  deploy_target: ""          # set to "prod" by the prod job (see generate_schema_name)
+
 seeds:
   shop_analytics:
-    +schema: raw
+    +database: "{{ var('landing_catalog', 'landing') }}"
+    +schema: shop
     +docs:
       node_color: "#8c8c8c"
-    raw_customers:
+    src_shop__customers:
       +column_types:
         created_at: timestamp
-    raw_orders:
+    src_shop__orders:
       +column_types:
         order_date: timestamp
         updated_at: timestamp
@@ -33,15 +49,33 @@ seeds:
 models:
   shop_analytics:
     +file_format: delta
-    staging:
-      +schema: staging
-      +materialized: view
-    intermediate:
-      +schema: intermediate
-      +materialized: ephemeral
-    marts:
-      +schema: marts
+    unified:
+      +database: "{{ var('unified_catalog', 'unified') }}"
+      +docs:
+        node_color: "#4a7ab5"
+      shop:
+        +schema: shop
+        +materialized: table
+      sharedmobility:
+        +schema: sharedmobility
+        +materialized: incremental
+    serving:
+      +database: "{{ var('serving_catalog', 'serving') }}"
       +materialized: table
+      +docs:
+        node_color: "#3f9b5b"
+      shop:
+        +schema: shop
+        intermediate:
+          +materialized: ephemeral
+      mobility:
+        +schema: mobility
+
+snapshots:
+  shop_analytics:
+    +database: "{{ var('unified_catalog', 'unified') }}"
+    +docs:
+      node_color: "#4a7ab5"
 
 data_tests:
   shop_analytics:

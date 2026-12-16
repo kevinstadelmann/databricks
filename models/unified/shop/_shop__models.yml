@@ -1,7 +1,7 @@
 version: 2
 
 models:
-  - name: stg_shop__customers
+  - name: shop__customers
     description: One row per customer. Emails are trimmed and lower-cased; blank emails become null.
     columns:
       - name: customer_id
@@ -14,7 +14,7 @@ models:
               arguments:
                 values: ["CH", "DE", "AT"]
 
-  - name: stg_shop__products
+  - name: shop__products
     description: One row per product (SKU). Prices are converted from cents.
     columns:
       - name: product_id
@@ -27,7 +27,7 @@ models:
               arguments:
                 values: ["Coffee", "Equipment", "Tea", "Merch"]
 
-  - name: stg_shop__orders
+  - name: shop__orders
     description: One row per order.
     columns:
       - name: order_id
@@ -37,7 +37,7 @@ models:
           - not_null
           - relationships:
               arguments:
-                to: ref('stg_shop__customers')
+                to: ref('shop__customers')
                 field: customer_id
       - name: order_status
         data_tests:
@@ -50,7 +50,7 @@ models:
               arguments:
                 values: ["web", "mobile_app", "marketplace"]
 
-  - name: stg_shop__order_items
+  - name: shop__order_items
     description: One row per order line.
     columns:
       - name: order_item_id
@@ -59,13 +59,13 @@ models:
         data_tests:
           - relationships:
               arguments:
-                to: ref('stg_shop__orders')
+                to: ref('shop__orders')
                 field: order_id
       - name: product_id
         data_tests:
           - relationships:
               arguments:
-                to: ref('stg_shop__products')
+                to: ref('shop__products')
                 field: product_id
       - name: quantity
         data_tests:
@@ -73,7 +73,7 @@ models:
               arguments:
                 min_value: 1
 
-  - name: stg_shop__payments
+  - name: shop__payments
     description: One row per payment attempt. An order can have several (split payments, failed retries).
     columns:
       - name: payment_id
@@ -82,7 +82,7 @@ models:
         data_tests:
           - relationships:
               arguments:
-                to: ref('stg_shop__orders')
+                to: ref('shop__orders')
                 field: order_id
       - name: payment_method
         data_tests:

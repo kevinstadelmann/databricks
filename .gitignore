@@ -14,3 +14,7 @@ __pycache__/
 
 # secrets
 .env
+
+# local crawler output
+landing/
+.pytest_cache/

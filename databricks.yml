@@ -1,4 +1,10 @@
-# Databricks Asset Bundle: deploys the dbt project as a scheduled job.
+# Databricks Asset Bundle: crawler jobs (Python) and the dbt project (job).
+#
+#   landing  catalog: raw data as the source delivers it (crawler files, seeds)
+#   unified  catalog: cleaned, typed history kept forever (incl. dbt snapshots)
+#   serving  catalog: modelled data for dashboards and applications
+#
+# One-time per workspace:  scripts/bootstrap_catalogs.sh --profile <profile>
 #
 #   databricks bundle validate            # check config
 #   databricks bundle deploy              # deploy to dev (default target)
@@ -17,14 +23,23 @@ variables:
       # Exists in every new workspace (and in Databricks Free Edition).
       # Override with --var="warehouse_id=<id>" or change the name here.
       warehouse: "Serverless Starter Warehouse"
-  catalog:
-    description: Unity Catalog catalog to build into.
-    default: workspace
+  landing_catalog:
+    description: Catalog for raw data as delivered by the sources.
+    default: landing
+  unified_catalog:
+    description: Catalog for cleaned, historised data (dbt's default catalog).
+    default: unified
+  dbt_schema:
+    description: >
+      Schema prefix for dbt in dev. dbt writes to <catalog>.<dbt_schema>_<schema>,
+      e.g. unified.dev_<you>_sharedmobility, matching the bundle's own dev prefix.
+      In prod the prefix is dropped (unified.sharedmobility).
+    default: dev_${workspace.current_user.short_name}
 
 targets:
   dev:
-    # Resources get a "[dev <you>]" prefix, schedules are paused,
-    # and the dbt project builds into your personal schemas (dbt_<you>_*).
+    # Resources get a "[dev <you>]" prefix, schedules are paused, and schemas
+    # get a dev_<you>_ prefix in every catalog (bundle resources and dbt alike).
     mode: development
     default: true
     # workspace:
@@ -32,9 +47,10 @@ targets:
 
   prod:
     mode: production
-    # workspace:
-    #   host: https://<your-workspace>.cloud.databricks.com
+    variables:
+      dbt_schema: default
     workspace:
+      # host: https://<your-workspace>.cloud.databricks.com
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
     permissions:
       - user_name: ${workspace.current_user.userName}

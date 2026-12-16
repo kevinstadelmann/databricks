@@ -1,0 +1,36 @@
+# Crawls sharedmobility.ch (Swiss Federal Office of Energy, GBFS) into the landing volume.
+# The source only shows the current state, so missed runs are lost history:
+# hence retries, a timeout and failure notifications.
+#
+# In dev the schedules are paused automatically; trigger manually with
+#   databricks bundle run sharedmobility_snapshot
+resources:
+  jobs:
+    sharedmobility_snapshot:
+      name: sharedmobility_snapshot
+      description: Every 15 min, snapshot of all shared vehicles and station availability in Switzerland.
+      schedule:
+        quartz_cron_expression: "0 0/15 * * * ?"
+        timezone_id: Europe/Zurich
+      max_concurrent_runs: 1
+      timeout_seconds: 600
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      tasks:
+        - task_key: crawl_realtime
+          environment_key: crawler
+          max_retries: 2
+          min_retry_interval_millis: 30000
+          retry_on_timeout: true
+          spark_python_task:
+            python_file: ../src/crawlers/sharedmobility.py
+            parameters:
+              - --output-dir
+              - /Volumes/${var.landing_catalog}/${resources.schemas.landing_sharedmobility.name}/${resources.volumes.landing_sharedmobility_raw.name}
+              - --feeds
+              - realtime
+      environments:
+        - environment_key: crawler
+          spec:
+            environment_version: "2"

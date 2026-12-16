@@ -2,7 +2,8 @@
 dialect = databricks
 templater = jinja
 max_line_length = 120
-exclude_rules = LT05, ST06, AM04
+# RF03 misreads struct fields (vehicle.bike_id) as table qualifiers
+exclude_rules = LT05, ST06, AM04, RF03
 
 [sqlfluff:templater:jinja]
 apply_dbt_builtins = True
@@ -21,3 +22,7 @@ extended_capitalisation_policy = lower
 spacing_before = align
 align_within = select_clause
 align_scope = bracketed
+
+# stand-ins for dbt context used by macros/landing.sql (the jinja templater doesn't know dbt)
+[sqlfluff:templater:jinja:context]
+target = {"name": "dev", "schema": "dev_me"}

@@ -1,5 +1,5 @@
 with customers as (
-    select * from {{ ref('stg_shop__customers') }}
+    select * from {{ ref('shop__customers') }}
 ),
 
 orders as (
