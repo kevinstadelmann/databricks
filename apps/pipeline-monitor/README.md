@@ -1,0 +1,90 @@
+# Pipeline Monitor
+
+A read-only Databricks App that shows the health of **all Lakeflow jobs in the workspace it is deployed to**, and what they produce:
+
+- **Jobs:** jobs failing on their latest run, success rate, failed runs, runs by outcome over time, and a jobs table with the failing ones first.
+- **Recent failures:** each failed run with its result, failed tasks and a link to the run in Databricks.
+- **Job detail:** run history, the duration trend, and the tables the job wrote (outputs) and read (inputs).
+- **Outputs:** every Unity Catalog table written by a job, and how long ago it was last written. Stale tables are highlighted.
+
+Teams narrow the view with filters for time window, job name, owner and job tag (`team` or `team=finance`). Filters live in the URL, so a team can bookmark its own view.
+
+Built with [AppKit](https://developers.databricks.com/docs/appkit/v0/) (React + TypeScript) and the analytics plugin.
+
+## How it works, and why it runs on any workspace
+
+All data comes from **Databricks system tables**, queried on a SQL warehouse:
+
+| Data                                          | System table                            |
+| --------------------------------------------- | --------------------------------------- |
+| Job definitions (name, owner, schedule, tags) | `system.lakeflow.jobs`                  |
+| Runs and outcomes                             | `system.lakeflow.job_run_timeline`      |
+| Failed tasks                                  | `system.lakeflow.job_task_run_timeline` |
+| Output and input tables                       | `system.access.table_lineage`           |
+
+Each query is filtered to the current workspace with AppKit's server-injected `:workspaceId`. Nothing is hard-coded: no workspace URL, warehouse, catalog or job IDs. The queries are in `config/queries/` and documented in `config/QUERIES.md`.
+
+Limitations:
+
+- System tables lag behind real time, usually by a few minutes. The overview shows how fresh the data is.
+- Lineage only captures **table** reads and writes. A job that writes files, such as a crawler loading JSON into a volume, has runs but no output tables.
+- The app is read-only. It cannot trigger, cancel or edit jobs.
+
+## Install on a workspace
+
+Prerequisites: Databricks CLI ≥ 0.250 authenticated to the workspace (`databricks auth login`), Node.js 22+ and pnpm, a SQL warehouse, and system schemas `lakeflow` and `access` enabled.
+
+```bash
+pnpm install
+
+# 1. Pick a warehouse
+databricks warehouses list --profile <PROFILE>
+
+# 2. Deploy (choose a unique app name per team, max 30 chars)
+databricks bundle deploy --profile <PROFILE> \
+  --var sql_warehouse_id=<WAREHOUSE_ID> \
+  --var app_name=<team>-pipeline-monitor
+databricks bundle run app --profile <PROFILE> \
+  --var sql_warehouse_id=<WAREHOUSE_ID> --var app_name=<team>-pipeline-monitor
+
+# 3. One time, as a metastore admin: let the app's service principal read the system tables
+scripts/grant_system_tables.sh <team>-pipeline-monitor <PROFILE>
+
+# 4. Open it
+databricks apps get <team>-pipeline-monitor --profile <PROFILE> -o json   # "url"
+```
+
+Instead of `--var`, you can export `BUNDLE_VAR_sql_warehouse_id` and `BUNDLE_VAR_app_name`.
+
+**Who sees what:** the queries run as the app's service principal, so everyone with `CAN_USE` on the app sees every job in the workspace. Job names, owners, tags and table names are visible, but no table data. To limit each viewer to the jobs they can see, rename the queries to `<name>.obo.sql` and enable the `sql` user API scope in `databricks.yml`.
+
+## Local development
+
+```bash
+cp .env.example .env            # set DATABRICKS_CONFIG_PROFILE / DATABRICKS_HOST and DATABRICKS_WAREHOUSE_ID
+pnpm install
+pnpm run dev                    # http://localhost:8000, hot reload
+```
+
+Locally, the queries run with your own credentials.
+
+```bash
+pnpm run typegen      # regenerate query result types after changing config/queries/*.sql
+pnpm run typecheck
+pnpm run lint && pnpm run lint:ast-grep
+pnpm run test         # unit tests (vitest)
+databricks apps validate --profile <PROFILE>
+```
+
+## Project structure
+
+```
+config/queries/          SQL (one file = one query key); all scoped by :workspaceId
+config/QUERIES.md        query and filter parameter reference
+server/server.ts         AppKit server: analytics plugin + /api/config (workspace URL for deep links)
+client/src/pages/        OverviewPage (Jobs), OutputsPage, JobPage
+client/src/components/   FilterBar, Kpi, StatusBadge, QueryState, ExternalLink
+client/src/lib/          URL filters, formatting, workspace links, theme colors
+scripts/                 grant_system_tables.sh
+databricks.yml           portable bundle (warehouse + app name are variables)
+```

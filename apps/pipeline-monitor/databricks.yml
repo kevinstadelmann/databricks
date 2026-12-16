@@ -1,0 +1,44 @@
+# Portable bundle: nothing in here is specific to one workspace or team.
+#   - The workspace comes from your CLI profile (--profile / DATABRICKS_CONFIG_PROFILE).
+#   - The SQL warehouse and app name are variables, so every team can deploy its own copy:
+#
+#     databricks bundle deploy --profile <PROFILE> \
+#       --var sql_warehouse_id=<WAREHOUSE_ID> --var app_name=<team>-pipeline-monitor
+#
+# See README.md for the one-time system-table grants the app's service principal needs.
+bundle:
+  name: pipeline-monitor
+
+variables:
+  sql_warehouse_id:
+    description: ID of the SQL warehouse the app runs its system-table queries on
+  app_name:
+    description: App name (lowercase letters, digits, hyphens; max 30 chars), unique per workspace
+    default: pipeline-monitor
+
+resources:
+  apps:
+    app:
+      name: ${var.app_name}
+      description: 'Monitor Lakeflow jobs in this workspace: health, failures, run history and the tables they write'
+      source_code_path: ./
+
+      # Start the app automatically on deploy.
+      lifecycle:
+        started: true
+
+      # The app reads system tables as its own service principal (read-only). To show each
+      # viewer only what they can see instead, rename the queries to <name>.obo.sql and
+      # uncomment:
+      # user_api_scopes:
+      #   - sql
+
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.sql_warehouse_id}
+            permission: CAN_USE
+
+targets:
+  default:
+    default: true

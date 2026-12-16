@@ -1,0 +1,31 @@
+import { analytics, createApp, createWorkspaceClient, server } from '@databricks/appkit';
+
+// All monitoring data comes from SQL files in config/queries (analytics plugin), which read
+// Databricks system tables scoped to this workspace via the server-injected :workspaceId.
+// The only custom route returns the workspace URL so the UI can deep-link to jobs and runs.
+
+let workspaceUrl: Promise<string> | null = null;
+
+// Deployed apps get DATABRICKS_HOST; locally the host usually comes from a CLI profile.
+async function resolveWorkspaceUrl(): Promise<string> {
+  try {
+    const host = await createWorkspaceClient({}).config.getHost();
+    return host.origin;
+  } catch {
+    const raw = process.env.DATABRICKS_HOST ?? '';
+    if (raw === '') return '';
+    return (raw.startsWith('http') ? raw : `https://${raw}`).replace(/\/+$/, '');
+  }
+}
+
+createApp({
+  plugins: [analytics(), server()],
+  onPluginsReady(appkit) {
+    appkit.server.extend((app) => {
+      app.get('/api/config', (_req, res) => {
+        workspaceUrl ??= resolveWorkspaceUrl();
+        void workspaceUrl.then((url) => res.json({ workspaceUrl: url }));
+      });
+    });
+  },
+}).catch(console.error);
